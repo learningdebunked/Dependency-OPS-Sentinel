@@ -183,6 +183,12 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ---
 
+## 👥 Contributors
+
+- **Susri** ([@susrita345](https://github.com/susrita345)): local setup testing on Windows, issue reporting, open-source community lead
+
+---
+
 ## 📄 License
 
 MIT License - see LICENSE file for details
