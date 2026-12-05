@@ -8,7 +8,7 @@ import asyncio
 import aiohttp
 import random
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any
 
 
@@ -142,7 +142,7 @@ class SimpleMonitor:
         
         while self.cycle < end_cycle:
             self.cycle += 1
-            timestamp = datetime.utcnow()
+            timestamp = datetime.now(timezone.utc)
             
             # Update all service metrics
             all_metrics = {}
