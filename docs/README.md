@@ -19,6 +19,7 @@ Start with the [project README](../README.md) for installation. Then pick what y
 
 - [Model Training](MODEL_TRAINING_GUIDE.md): train and run the ML models
 - [Docker Deployment](DOCKER_DEPLOYMENT_GUIDE.md): run the full stack with Docker Compose
+- [Prometheus](PROMETHEUS.md): analyze a real system's metrics from your Prometheus
 - [Visualizations](VISUALIZATION_GUIDE.md): the figures produced by `scripts/generate_visualizations.py`
 - [Paper Figures](PAPER_FIGURES_GUIDE.md): regenerate the research paper's figures with `paper/generate_figures.py`
 

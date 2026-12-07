@@ -36,6 +36,16 @@ database:
   pool_recycle: 3600
 
 # Kubernetes integration
+# Read live per-service metrics from Prometheus (see docs/PROMETHEUS.md)
+prometheus_source:
+  enabled: false
+  url: "http://localhost:9090"  # env: PROMETHEUS_URL (token: PROMETHEUS_TOKEN)
+  service_label: "service"
+  queries: {}   # per-feature PromQL overrides: rps, error_rate, latency_ms, cpu_usage, memory_usage
+  edges: []     # [[caller, dependency], ...]
+  # edges_query: 'sum by (source_workload, destination_workload) (rate(istio_requests_total[5m]))'
+  scrape_interval: 15
+
 kubernetes:
   enabled: true
   in_cluster: false  # Set to true when running inside a Kubernetes cluster

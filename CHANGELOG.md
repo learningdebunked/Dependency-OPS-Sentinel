@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Prometheus ingestion: `PrometheusIngestor` reads per-service metrics (configurable PromQL, service label, static or service-mesh edges, bearer token) into the `/analyze` snapshot format, and `scripts/watch_prometheus.py` streams them to the API. Configure it in the new `prometheus_source` section or with `PROMETHEUS_URL`/`PROMETHEUS_TOKEN` (#18).
 - `POST /analyze` now runs the analyzer on a snapshot of the whole service graph (`metrics` per service plus `edges`) and returns per-service anomaly probabilities, root causes by service name, severity and recommendations. Each distinct graph keeps its own history window (#17).
 - Training for `DependencyGraphAnalyzer`: `scripts/train_analyzer.py` and `dos_sentinel.core.training` generate labelled data from the simulator, train with class-weighted BCE, evaluate on an unseen simulated system (precision, recall, F1, AUROC) and save a checkpoint. The API loads it from `ml_models.anomaly_detection.model_path`, and `/health` reports `model_trained` (#16).
 

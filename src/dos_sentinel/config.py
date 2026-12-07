@@ -89,6 +89,30 @@ class CloudMetricsConfig(BaseModel):
     scan_interval: int = Field(default=300, ge=1)
 
 
+class PrometheusSourceConfig(BaseModel):
+    """Read service metrics from Prometheus (see dos_sentinel.ingestion.prometheus)."""
+
+    enabled: bool = False
+    url: Optional[str] = None  # env: PROMETHEUS_URL
+    service_label: str = "service"
+    queries: Dict[str, str] = Field(
+        default_factory=dict, description="Per-feature PromQL overrides for the defaults"
+    )
+    fill: Dict[str, float] = Field(
+        default_factory=dict, description="Values to use when a feature has no series"
+    )
+    edges: List[List[str]] = Field(
+        default_factory=list, description="Static [caller, dependency] pairs"
+    )
+    edges_query: Optional[str] = None
+    edge_source_label: str = "source_workload"
+    edge_target_label: str = "destination_workload"
+    bearer_token: Optional[str] = None  # env: PROMETHEUS_TOKEN
+    timeout: float = Field(default=10.0, gt=0)
+    verify_tls: bool = True
+    scrape_interval: int = Field(default=15, ge=1, description="Seconds between snapshots")
+
+
 class AlertingConfig(BaseModel):
     """Alerting configuration."""
 
@@ -204,6 +228,7 @@ class Config(BaseModel):
     database: DatabaseConfig = DatabaseConfig()
     kubernetes: KubernetesConfig = KubernetesConfig()
     cloud_metrics: CloudMetricsConfig = CloudMetricsConfig()
+    prometheus_source: PrometheusSourceConfig = PrometheusSourceConfig()
     alerting: AlertingConfig = AlertingConfig()
     ml_models: MLModelsConfig = MLModelsConfig()
     cache: CacheConfig = CacheConfig()
@@ -321,6 +346,16 @@ def _override_with_env_vars(config_dict: Dict[str, Any]) -> Dict[str, Any]:
         config_dict["auth"]["enabled"] = os.getenv("AUTH_ENABLED").lower() == "true"
     if os.getenv("AUTH_API_KEY"):
         config_dict["auth"]["api_key"] = os.getenv("AUTH_API_KEY")
+
+    # Prometheus metrics source
+    prometheus = config_dict.setdefault("prometheus_source", {}) or {}
+    config_dict["prometheus_source"] = prometheus
+    if os.getenv("PROMETHEUS_ENABLED"):
+        prometheus["enabled"] = os.getenv("PROMETHEUS_ENABLED").lower() == "true"
+    if os.getenv("PROMETHEUS_URL"):
+        prometheus["url"] = os.getenv("PROMETHEUS_URL")
+    if os.getenv("PROMETHEUS_TOKEN"):
+        prometheus["bearer_token"] = os.getenv("PROMETHEUS_TOKEN")
 
     # Database settings
     if "database" not in config_dict:

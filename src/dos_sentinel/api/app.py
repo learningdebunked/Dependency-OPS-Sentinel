@@ -217,6 +217,7 @@ ingestion_config = {
         "provider": config.cloud_metrics.provider,
         "regions": config.cloud_metrics.regions,
     },
+    "prometheus_source": config.prometheus_source.model_dump(),
 }
 
 data_manager = DataIngestionManager(ingestion_config)

@@ -164,6 +164,13 @@ class DataIngestionManager:
             provider = cloud_config.get("provider", "aws")
             ingestors[f"{provider}_metrics"] = CloudMetricsIngestor(cloud_config)
 
+        # Prometheus (real metrics; off unless enabled)
+        prometheus_config = self.config.get("prometheus_source", {})
+        if prometheus_config.get("enabled", False):
+            from .prometheus import PrometheusIngestor
+
+            ingestors["prometheus"] = PrometheusIngestor(prometheus_config)
+
         return ingestors
 
     async def collect_data(self) -> Dict[str, List[Dict[str, Any]]]:
