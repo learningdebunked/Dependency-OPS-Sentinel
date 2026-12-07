@@ -1,9 +1,10 @@
 # src/dos_sentinel/core/alerting/alert_manager.py
 import hashlib
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Set
+from typing import Any
 
 
 @dataclass
@@ -13,22 +14,22 @@ class Alert:
     severity: str
     message: str
     timestamp: datetime
-    metadata: dict
+    metadata: dict[str, Any]
     fingerprint: str
     status: str = "active"
     acknowledged: bool = False
-    silenced_until: Optional[datetime] = None
+    silenced_until: datetime | None = None
 
 
 class AlertManager:
     def __init__(
         self, suppression_window: int = 300, dedupe_window: int = 60  # seconds  # seconds
-    ):
-        self.alerts: Dict[str, Alert] = {}
+    ) -> None:
+        self.alerts: dict[str, Alert] = {}
         self.suppression_window = suppression_window
         self.dedupe_window = timedelta(seconds=dedupe_window)
-        self.suppression_rules: List[dict] = []
-        self.notification_channels: Dict[str, callable] = {}
+        self.suppression_rules: list[dict[str, Any]] = []
+        self.notification_channels: dict[str, Callable[[Alert], None]] = {}
         self.logger = logging.getLogger(__name__)
 
     def add_alert(
@@ -36,9 +37,9 @@ class AlertManager:
         name: str,
         severity: str,
         message: str,
-        metadata: Optional[dict] = None,
-        dedupe_key: Optional[str] = None,
-    ) -> Optional[Alert]:
+        metadata: dict[str, Any] | None = None,
+        dedupe_key: str | None = None,
+    ) -> Alert | None:
         """Add a new alert with deduplication and suppression checks."""
         # Generate fingerprint for deduplication
         fingerprint = self._generate_fingerprint(name, message, metadata, dedupe_key)
@@ -74,7 +75,11 @@ class AlertManager:
         return alert
 
     def _generate_fingerprint(
-        self, name: str, message: str, metadata: Optional[dict], dedupe_key: Optional[str]
+        self,
+        name: str,
+        message: str,
+        metadata: dict[str, Any] | None,
+        dedupe_key: str | None,
     ) -> str:
         """Generate a unique fingerprint for deduplication."""
         if dedupe_key:
@@ -86,7 +91,7 @@ class AlertManager:
 
         return hashlib.md5("".join(key_parts).encode()).hexdigest()
 
-    def _is_suppressed(self, name: str, metadata: Optional[dict]) -> bool:
+    def _is_suppressed(self, name: str, metadata: dict[str, Any] | None) -> bool:
         """Check if alert matches any suppression rules."""
         now = datetime.now()
 
@@ -115,10 +120,10 @@ class AlertManager:
     def add_suppression_rule(
         self,
         name: str,
-        conditions: Optional[dict] = None,
-        start_time: Optional[str] = None,
-        end_time: Optional[str] = None,
-        until: Optional[datetime] = None,
+        conditions: dict[str, Any] | None = None,
+        start_time: str | None = None,
+        end_time: str | None = None,
+        until: datetime | None = None,
     ) -> None:
         """Add a new suppression rule."""
         rule = {
@@ -130,7 +135,7 @@ class AlertManager:
         }
         self.suppression_rules.append(rule)
 
-    def register_notification_channel(self, name: str, callback: callable) -> None:
+    def register_notification_channel(self, name: str, callback: Callable[[Alert], None]) -> None:
         """Register a new notification channel."""
         self.notification_channels[name] = callback
 
@@ -150,7 +155,9 @@ class AlertManager:
             return True
         return False
 
-    def _match_conditions(self, conditions: dict, metadata: Optional[dict]) -> bool:
+    def _match_conditions(
+        self, conditions: dict[str, Any], metadata: dict[str, Any] | None
+    ) -> bool:
         """Check if metadata matches suppression conditions."""
         if not metadata:
             return False
@@ -161,10 +168,10 @@ class AlertManager:
 
         return True
 
-    def get_active_alerts(self) -> List[Alert]:
+    def get_active_alerts(self) -> list[Alert]:
         """Get all active (non-acknowledged) alerts."""
         return [alert for alert in self.alerts.values() if not alert.acknowledged]
 
-    def get_alert(self, alert_id: str) -> Optional[Alert]:
+    def get_alert(self, alert_id: str) -> Alert | None:
         """Get a specific alert by ID."""
         return self.alerts.get(alert_id)
