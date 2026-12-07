@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import aiohttp
 
-from .data_ingestor import DataIngestor
+from .ingestor_base import DataIngestor
 
 FEATURES = ["rps", "error_rate", "latency_ms", "cpu_usage", "memory_usage"]
 
