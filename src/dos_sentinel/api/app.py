@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 from dos_sentinel import __version__
+from dos_sentinel.api.metrics import APIMetrics, MetricsMiddleware
 from dos_sentinel.config import Config, get_config
 from dos_sentinel.core.alerting import AlertManager, create_notifier
 from dos_sentinel.core.analyzer import DependencyGraphAnalyzer, ImpactAnalyzer, TemporalAnalyzer
@@ -77,6 +78,17 @@ app = FastAPI(
     version=__version__,
     debug=config.app.debug,
 )
+
+# Prometheus metrics (GET /metrics) and per-request instrumentation
+api_metrics = APIMetrics(prefix=config.monitoring.metrics_prefix)
+if config.monitoring.prometheus.enabled:
+    app.add_middleware(MetricsMiddleware, metrics=api_metrics)
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus_metrics():
+        """Prometheus scrape endpoint. Public by design (no API key), like most exporters."""
+        return api_metrics.render()
+
 
 # CORS: only the configured origins may call the API from a browser
 _cors_wildcard = "*" in config.app.cors_origins
@@ -146,6 +158,7 @@ def _load_analyzer() -> tuple:
 
 
 analyzer, analyzer_trained = _load_analyzer()
+api_metrics.model_trained.set(1 if analyzer_trained else 0)
 
 
 class GraphAnalyzers:
@@ -397,15 +410,18 @@ def analyze_system(request: AnalysisRequest):
         metadata["timestamp"] = request.timestamp.replace(tzinfo=None)
 
     try:
-        with graph_analyzers.lock, torch.no_grad():
+        with graph_analyzers.lock, torch.no_grad(), api_metrics.analyze_duration.time():
             graph_analyzer = graph_analyzers.get(tuple(services), tuple(edges))
             result = graph_analyzer(x, edge_index, metadata=metadata)
+            api_metrics.tracked_graphs.set(len(graph_analyzers._graphs))
     except Exception as e:
         logger.error(f"Error in analysis: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Analysis failed; see server logs")
 
     scores = result["scores"].tolist()
     flags = result["is_anomaly"].tolist()
+    api_metrics.analyze_runs.inc()
+    api_metrics.anomalies_detected.inc(sum(flags))
     threshold = result["threshold"]
     warming_up = not math.isfinite(threshold) or len(graph_analyzer.metrics_buffer) < 2
     # Algorithm 2 ranks every service; report only services that are themselves flagged,
@@ -454,6 +470,7 @@ def analyze_system(request: AnalysisRequest):
             dedupe_key=f"{top_cause or anomalous[0]}-{impact['severity']}",
         )
         if alert:
+            api_metrics.alerts_created.labels(impact["severity"]).inc()
             logger.info(f"Alert created: {alert.id} for {anomalous}")
 
     return {
@@ -492,16 +509,20 @@ class ConnectionManager:
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
         self.active_connections.append(websocket)
+        api_metrics.websocket_clients.set(len(self.active_connections))
 
     def disconnect(self, websocket: WebSocket):
-        self.active_connections.remove(websocket)
+        if websocket in self.active_connections:
+            self.active_connections.remove(websocket)
+        api_metrics.websocket_clients.set(len(self.active_connections))
 
     async def broadcast(self, message: dict):
-        for connection in self.active_connections:
+        for connection in list(self.active_connections):
             try:
                 await connection.send_json(message)
-            except:
-                pass
+            except Exception:
+                # The client went away without a clean close; stop sending to it
+                self.disconnect(connection)
 
 
 manager = ConnectionManager()

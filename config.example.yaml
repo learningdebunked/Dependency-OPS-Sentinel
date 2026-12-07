@@ -115,8 +115,7 @@ cache:
 # Monitoring and metrics
 monitoring:
   prometheus:
-    enabled: true
-    port: 9090
+    enabled: true  # serve Prometheus metrics at GET /metrics (public, no API key)
   health_check_interval: 30  # seconds
   metrics_prefix: "dos_"
 

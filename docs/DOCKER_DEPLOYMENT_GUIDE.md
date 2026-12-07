@@ -332,19 +332,32 @@ By default every port in `docker-compose.yml` is published on `127.0.0.1` only, 
 
 ### View Real-time Metrics
 
-**Prometheus Queries:**
+The API exposes Prometheus metrics at `GET /metrics` (public, no API key), and the bundled `prometheus.yml` scrapes it as the `dos` job. In Prometheus, *Status → Targets* should show `dos` as **UP**.
+
+| Metric | Meaning |
+|---|---|
+| `dos_http_requests_total{method,route,status}` | Requests by route template |
+| `dos_http_request_duration_seconds` | Request latency histogram |
+| `dos_analyze_runs_total` | Snapshots analyzed by `POST /analyze` |
+| `dos_anomalies_detected_total` | Services flagged (one per service per snapshot) |
+| `dos_analyze_duration_seconds` | Analyzer time per snapshot |
+| `dos_alerts_created_total{severity}` | Alerts created |
+| `dos_model_trained` | 1 if a trained model is loaded |
+| `dos_tracked_graphs` | Service graphs with history |
+| `dos_websocket_clients` | Connected dashboards |
+
+The prefix comes from `monitoring.metrics_prefix`. Set `monitoring.prometheus.enabled: false` to turn the endpoint off.
+
+**Example queries:**
 ```promql
-# CPU usage
-dos_cpu_usage
+# Request rate per route
+sum by (route) (rate(dos_http_requests_total[5m]))
 
-# Memory usage
-dos_memory_usage
+# p95 API latency
+histogram_quantile(0.95, sum by (le) (rate(dos_http_request_duration_seconds_bucket[5m])))
 
-# Request rate
-rate(dos_requests_total[5m])
-
-# Error rate
-rate(dos_errors_total[5m])
+# Anomalies flagged per minute
+rate(dos_anomalies_detected_total[5m]) * 60
 ```
 
 ### Grafana Dashboard Setup

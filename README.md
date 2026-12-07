@@ -91,7 +91,7 @@ Each step corresponds to an algorithm in the [research paper](paper/paper.tex). 
 | `POST /analyze` endpoint | ✅ Implemented | Scores a snapshot of your service graph: per-service anomaly probabilities and root causes by name. See the [example](docs/MODEL_TRAINING_GUIDE.md#analyze-a-snapshot-through-the-api) |
 | Prometheus metric ingestion | ✅ Implemented | Reads per-service metrics with configurable PromQL and streams them to `/analyze`. See [docs/PROMETHEUS.md](docs/PROMETHEUS.md) |
 | Kubernetes / cloud metric ingestion | 🔴 Stub | Connectors return mock data |
-| Prometheus `/metrics` endpoint | 🔴 Planned | `prometheus.yml` already expects it |
+| Prometheus `/metrics` endpoint | ✅ Implemented | Request, analyzer, alert and WebSocket metrics; scraped by the docker-compose Prometheus. See the [Docker guide](docs/DOCKER_DEPLOYMENT_GUIDE.md#-monitoring--metrics) |
 | Training stack (`modeling/`) | 🧪 Experimental | LSTM autoencoder, TCN, Transformer, multi-GPU training |
 
 Want to help close a gap? These make great first contributions. See [Contributing](#-contributing).

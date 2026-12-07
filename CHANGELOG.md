@@ -7,11 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Prometheus metrics at `GET /metrics` (on by default, `monitoring.prometheus.enabled`): HTTP requests and latency by route template, analyzer runs, duration and anomalies, alerts by severity, model-loaded and tracked-graph gauges, WebSocket clients (#19).
 - Prometheus ingestion: `PrometheusIngestor` reads per-service metrics (configurable PromQL, service label, static or service-mesh edges, bearer token) into the `/analyze` snapshot format, and `scripts/watch_prometheus.py` streams them to the API. Configure it in the new `prometheus_source` section or with `PROMETHEUS_URL`/`PROMETHEUS_TOKEN` (#18).
 - `POST /analyze` now runs the analyzer on a snapshot of the whole service graph (`metrics` per service plus `edges`) and returns per-service anomaly probabilities, root causes by service name, severity and recommendations. Each distinct graph keeps its own history window (#17).
 - Training for `DependencyGraphAnalyzer`: `scripts/train_analyzer.py` and `dos_sentinel.core.training` generate labelled data from the simulator, train with class-weighted BCE, evaluate on an unseen simulated system (precision, recall, F1, AUROC) and save a checkpoint. The API loads it from `ml_models.anomaly_detection.model_path`, and `/health` reports `model_trained` (#16).
 
 ### Changed
+- `monitoring.prometheus.port` was removed (it was never used); metrics are served on the API port.
 - **Breaking:** `POST /analyze` takes a system snapshot instead of `{component_id, metrics}`, and its response format changed accordingly (#17).
 - The adaptive threshold now tracks the distribution of all services' scores instead of the per-step maximum, which drove it to ~1 whenever any service had an incident. Services are flagged above both the adaptive threshold and `min_anomaly_score` (default 0.5 in the API).
 - PC causal discovery caps conditioning sets at 3 variables; unbounded search took ~20 s per call on a 20-service graph.
@@ -19,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The temporal model now scores each service's history window instead of only the latest snapshot, and the analyzer normalizes inputs with statistics stored in its checkpoint. Combined scores are probabilities in [0, 1].
 
 ### Fixed
+- WebSocket clients that disconnected without a clean close were never removed, so every broadcast kept trying to send to them.
+- The docker-compose Prometheus config scraped an Alertmanager, Redis exporter and node exporter that aren't part of the stack, and a missing rules file.
 - `DependencyGraphAnalyzer.forward()` crashed from its second call onward: the adaptive threshold was called with an unsupported argument and its result dict was compared to a tensor, root cause scoring called `.numpy()` on a tensor that required grad, and the PC algorithm treated time samples as variables (producing root causes for services that don't exist). Tests now run the full pipeline without mocks.
 - `metadata={"is_deployment": True}` now relaxes the anomaly threshold after deployments, as the paper describes.
 - Docker image moved back to Python 3.12: the container did not start on the Python 3.15 base image introduced in #11.

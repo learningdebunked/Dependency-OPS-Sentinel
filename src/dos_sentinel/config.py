@@ -187,8 +187,8 @@ class MonitoringConfig(BaseModel):
     """Monitoring configuration."""
 
     class PrometheusConfig(BaseModel):
-        enabled: bool = False
-        port: int = Field(default=9090, ge=1, le=65535)
+        # Serve Prometheus metrics at GET /metrics on the API port (no API key)
+        enabled: bool = True
 
     prometheus: PrometheusConfig = PrometheusConfig()
     health_check_interval: int = Field(default=30, ge=1)
