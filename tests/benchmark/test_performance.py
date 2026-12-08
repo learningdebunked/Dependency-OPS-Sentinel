@@ -27,12 +27,6 @@ def test_simulation_throughput(benchmark):
     benchmark(run_simulation)
 
 
-@pytest.mark.xfail(
-    reason="core.causal.PCAlgorithm.fit calls _skeleton_discovery/_orient_graph, "
-    "which are not implemented yet",
-    raises=AttributeError,
-    strict=True,
-)
 @pytest.mark.parametrize("n_vars", [10, 20])
 def test_pc_algorithm_scaling(benchmark, n_vars):
     """Causal discovery time as the number of variables grows."""

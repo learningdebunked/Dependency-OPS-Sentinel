@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The temporal model now scores each service's history window instead of only the latest snapshot, and the analyzer normalizes inputs with statistics stored in its checkpoint. Combined scores are probabilities in [0, 1].
 
 ### Fixed
+- PC causal discovery (#21): `core.causal.PCAlgorithm.fit()` called methods that didn't exist, so it always raised (breaking `analyze_root_causes()` and advanced RCA's `estimate_dag()`). The analyzer's own copy never actually oriented an edge, so its causal graph was fully bidirected. There is now one PC-stable implementation with separating sets, v-structure orientation and Meek rules R1–R3, used by both. Root cause ranking in `DependencyGraphAnalyzer` now only ranks anomalous services, as Algorithm 2 specifies.
 - WebSocket clients that disconnected without a clean close were never removed, so every broadcast kept trying to send to them.
 - The docker-compose Prometheus config scraped an Alertmanager, Redis exporter and node exporter that aren't part of the stack, and a missing rules file.
 - `DependencyGraphAnalyzer.forward()` crashed from its second call onward: the adaptive threshold was called with an unsupported argument and its result dict was compared to a tensor, root cause scoring called `.numpy()` on a tensor that required grad, and the PC algorithm treated time samples as variables (producing root causes for services that don't exist). Tests now run the full pipeline without mocks.

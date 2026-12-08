@@ -58,7 +58,7 @@ The core engine lives in a single module, [src/dos_sentinel/core/analyzer.py](sr
 
 - **`DependencyGraphAnalyzer`** (Algorithm 1) — the orchestrator, an `nn.Module`. Maintains a sliding `metrics_buffer`, computes a temporal score and a graph score, and blends them as `alpha * temporal + (1 - alpha) * graph` (default `alpha=0.7`). Uses either standard `GATv2Conv` or `SpecializedGATv2` depending on `use_specialized_gat`.
 - **`TemporalAnalyzer`** — bidirectional LSTM + multi-head self-attention producing the temporal score.
-- **`PCAlgorithm`** (Algorithm 2 support) — causal discovery via conditional-independence tests, constrained by the known dependency adjacency matrix, used in root cause scoring.
+- **`PCAlgorithm`** (Algorithm 2 support) — lives in `core/causal/pc_algorithm.py` (re-exported from `analyzer.py`; one implementation). PC-stable skeleton with Fisher-z tests and stored `sepsets`, v-structures, Meek R1–R3; returns a CPDAG as a `DiGraph` (undirected edges appear in both directions). Depth capped by `max_cond_size`. `_build_causal_graph` then removes edges contradicting the known dependencies; root cause ranking (`_identify_root_causes(..., candidates=is_anomaly)`) only ranks anomalous services.
 - **`RemediationManager`** (Algorithm 3) — guarded remediation with precondition checks, verify-with-timeout, and rollback/snapshot restore.
 
 `SpecializedGATv2` ([src/dos_sentinel/core/graph_models.py](src/dos_sentinel/core/graph_models.py)) uses four parallel attention heads specialized for performance / error-propagation / resource-contention / traffic dependency types. `ImpactAnalyzer` (also in `analyzer.py`) maps anomaly scores to severity tiers and generates remediation recommendations.

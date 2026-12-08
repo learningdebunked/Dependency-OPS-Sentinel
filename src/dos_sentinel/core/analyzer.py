@@ -3,7 +3,6 @@ import subprocess
 import time
 from collections import defaultdict, deque
 from datetime import datetime
-from itertools import combinations
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import networkx as nx
@@ -11,110 +10,14 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from scipy import stats
 from torch_geometric.nn import GATv2Conv
 
+from .causal.pc_algorithm import PCAlgorithm  # noqa: F401  (re-exported)
 from .thresholding.adaptive_threshold import AdaptiveThreshold
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
-
-
-class PCAlgorithm:
-    """
-    Implementation of the PC algorithm for causal discovery.
-    Based on the paper: "Causation, Prediction, and Search" by Spirtes, Glymour, and Scheines.
-    """
-
-    def __init__(self, alpha: float = 0.05, max_cond_size: int = 3):
-        """
-        Args:
-            alpha: significance level for the conditional-independence tests.
-            max_cond_size: largest conditioning set to test. Unbounded PC is exponential in
-                the number of variables (a 20-service graph took ~20 s per call), so the
-                search depth is capped, as in most practical PC implementations.
-        """
-        self.alpha = alpha
-        self.max_cond_size = max_cond_size
-        self.graph = None
-
-    def fit(self, data: np.ndarray) -> "PCAlgorithm":
-        """Run PC algorithm on the input data."""
-        n_vars = data.shape[1]
-        self.var_names = [f"X{i}" for i in range(n_vars)]
-        self.graph = self._learn_skeleton(data)
-        self._orient_edges()
-        return self
-
-    def _learn_skeleton(self, data: np.ndarray) -> nx.Graph:
-        """Learn the skeleton of the causal graph."""
-        n_samples, n_vars = data.shape
-        graph = nx.complete_graph(n_vars, nx.Graph())
-        # The partial-correlation test needs n_samples > |S| + 3
-        max_depth = max(0, min(self.max_cond_size, n_samples - 4))
-
-        # Test for conditional independence
-        for i, j in list(graph.edges()):
-            neighbors = set(graph.neighbors(i)) - {j}
-
-            # Try conditioning on larger and larger sets
-            for d in range(min(len(neighbors), max_depth) + 1):
-                for S in combinations(neighbors, d):
-                    if self._is_conditionally_independent(data, i, j, list(S)):
-                        if graph.has_edge(i, j):
-                            graph.remove_edge(i, j)
-                        break
-
-                if not graph.has_edge(i, j):
-                    break
-
-        return graph
-
-    def _is_conditionally_independent(
-        self, data: np.ndarray, i: int, j: int, cond_set: List[int]
-    ) -> bool:
-        """Test if X_i is independent of X_j given cond_set."""
-        if not cond_set:
-            corr, p_value = stats.pearsonr(data[:, i], data[:, j])
-            return p_value > self.alpha
-
-        # Partial correlation test
-        X = np.column_stack([data[:, i], data[:, j], data[:, cond_set].squeeze()])
-        cov = np.cov(X, rowvar=False)
-
-        try:
-            inv_cov = np.linalg.inv(cov)
-            rho = -inv_cov[0, 1] / np.sqrt(inv_cov[0, 0] * inv_cov[1, 1])
-            z = 0.5 * np.log((1 + rho) / (1 - rho))
-            se = 1 / np.sqrt(X.shape[0] - len(cond_set) - 3)
-            z_score = z / se
-            p_value = 2 * (1 - stats.norm.cdf(abs(z_score)))
-            return p_value > self.alpha
-        except np.linalg.LinAlgError:
-            return False
-
-    def _orient_edges(self) -> None:
-        """Orient edges to form a DAG."""
-        self.graph = nx.DiGraph(self.graph)
-
-        # Apply orientation rules
-        for i, j, k in combinations(self.graph.nodes(), 3):
-            if (
-                (i, j) in self.graph.edges
-                and (j, k) in self.graph.edges
-                and (i, k) not in self.graph.edges
-                and (k, i) not in self.graph.edges
-            ):
-                if not self.graph.has_edge(j, i) and not self.graph.has_edge(k, j):
-                    self.graph.add_edge(i, j)
-                    self.graph.add_edge(k, j)
-
-    def get_causal_graph(self) -> nx.DiGraph:
-        """Get the causal graph as a networkx DiGraph."""
-        if self.graph is None:
-            raise ValueError("Must call fit() first")
-        return self.graph
 
 
 class TemporalAnalyzer(nn.Module):
@@ -426,7 +329,9 @@ class DependencyGraphAnalyzer(nn.Module):
         # Perform root cause analysis if anomalies detected
         root_causes = []
         if is_anomaly.any():
-            root_causes = self._identify_root_causes(combined_scores, edge_index)
+            root_causes = self._identify_root_causes(
+                combined_scores, edge_index, candidates=is_anomaly
+            )
 
             # Attempt remediation only when explicitly enabled
             if self.auto_remediate and self.remediation_actions:
@@ -528,11 +433,19 @@ class DependencyGraphAnalyzer(nn.Module):
         return float("inf") if threshold is None else float(threshold)
 
     def _identify_root_causes(
-        self, anomaly_scores: torch.Tensor, edge_index: torch.Tensor
+        self,
+        anomaly_scores: torch.Tensor,
+        edge_index: torch.Tensor,
+        candidates: Optional[torch.Tensor] = None,
     ) -> List[Tuple[int, float]]:
         """
         Enhanced Root Cause Analysis with correlation analysis.
         Implements Algorithm 2: Multi-Signal Correlation for RCA.
+
+        Args:
+            candidates: Optional boolean mask of anomalous services. As in Algorithm 2
+                ("for each anomaly a in A"), only these are ranked; all services still
+                take part in building the causal graph.
         """
         if len(self.metrics_buffer) < 2:
             return []
@@ -558,12 +471,22 @@ class DependencyGraphAnalyzer(nn.Module):
         causal_graph = self._build_causal_graph(metrics, combined_corr)
 
         # 5. Enhanced root cause scoring
-        root_causes = self._enhanced_root_cause_scoring(anomaly_scores, causal_graph, metrics)
+        ranked = self._enhanced_root_cause_scoring(
+            anomaly_scores, causal_graph, metrics, top_k=len(anomaly_scores)
+        )
+        if candidates is not None:
+            allowed = set(torch.nonzero(candidates).flatten().tolist())
+            ranked = [(node, score) for node, score in ranked if node in allowed]
+        root_causes = ranked[:5]
 
         return root_causes
 
     def _enhanced_root_cause_scoring(
-        self, anomaly_scores: torch.Tensor, causal_graph: nx.DiGraph, metrics: np.ndarray
+        self,
+        anomaly_scores: torch.Tensor,
+        causal_graph: nx.DiGraph,
+        metrics: np.ndarray,
+        top_k: int = 5,
     ) -> List[Tuple[int, float]]:
         """
         Enhanced root cause scoring with:
@@ -599,8 +522,8 @@ class DependencyGraphAnalyzer(nn.Module):
 
             scores[node] = score
 
-        # Return top 5 root causes
-        return sorted(scores.items(), key=lambda x: x[1], reverse=True)[:5]
+        # Return the top-k root causes
+        return sorted(scores.items(), key=lambda x: x[1], reverse=True)[:top_k]
 
     def _compute_temporal_correlation(self, metrics: np.ndarray) -> np.ndarray:
         """Compute temporal correlation between all pairs of nodes."""
