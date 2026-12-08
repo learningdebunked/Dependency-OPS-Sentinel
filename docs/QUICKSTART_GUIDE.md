@@ -557,7 +557,8 @@ pytest tests/test_analyzer.py -v
 ### 4. Deploy to Production
 
 See deployment guides:
-- [Docker Compose](DOCKER_DEPLOYMENT_GUIDE.md) (Kubernetes manifests are not included yet)
+- [Docker Compose](DOCKER_DEPLOYMENT_GUIDE.md)
+- [Kubernetes (Helm)](KUBERNETES.md)
 
 ---
 

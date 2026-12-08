@@ -842,7 +842,7 @@ Run the full stack (API, Redis, Prometheus, Grafana) with Docker Compose:
 docker-compose up
 ```
 
-See the [Docker Deployment Guide](DOCKER_DEPLOYMENT_GUIDE.md) for details. Kubernetes manifests are not included yet.
+See the [Docker Deployment Guide](DOCKER_DEPLOYMENT_GUIDE.md) for details. For Kubernetes, use the Helm chart: see [KUBERNETES.md](KUBERNETES.md).
 
 ## 📊 Results / Benchmarks
 

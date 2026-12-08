@@ -26,8 +26,11 @@ RUN pip install --no-cache-dir torch --index-url ${TORCH_INDEX_URL} \
 # Copy the rest of the project (configs, simulations, scripts)
 COPY . .
 
-# Create necessary directories
-RUN mkdir -p /app/logs /app/data /app/models
+# Create necessary directories and run as an unprivileged user
+RUN mkdir -p /app/logs /app/data /app/models \
+    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dos \
+    && chown -R 10001:10001 /app/logs /app/data /app/models
+USER 10001
 
 # Expose the port the app runs on
 EXPOSE 8000

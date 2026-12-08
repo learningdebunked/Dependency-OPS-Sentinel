@@ -1,0 +1,126 @@
+# Default values for dependency-ops-sentinel.
+
+image:
+  repository: ghcr.io/learningdebunked/dependency-ops-sentinel
+  # Defaults to the chart's appVersion
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# POST /analyze keeps per-graph history in memory, so replicas don't share state.
+# Keep 1 unless every client always hits the same pod.
+replicaCount: 1
+
+# Runtime environment. "production" makes the API refuse to start with unsafe
+# settings (auth off, default secret key, debug on, wildcard CORS).
+environment: production
+logLevel: INFO
+
+auth:
+  # Require an X-API-Key header on POST /analyze, POST /broadcast, GET /collect-metrics
+  enabled: true
+  # Use an existing Secret with keys `api-key` and `secret-key`...
+  existingSecret: ""
+  # ...or let the chart create one. Empty values are generated once and kept on upgrade.
+  apiKey: ""
+  secretKey: ""
+
+# Browser origins allowed to call the API (the bundled dashboard is same-origin)
+corsOrigins:
+  - http://localhost:8000
+
+# Extra config.yaml content, merged over the built-in defaults.
+# See config.example.yaml in the repository for every option.
+config: {}
+  # prometheus_source:
+  #   enabled: true
+  #   url: http://prometheus-server.monitoring:9090
+  #   service_label: app
+
+# Extra environment variables for the container
+extraEnv: []
+  # - name: PROMETHEUS_TOKEN
+  #   valueFrom:
+  #     secretKeyRef: {name: prometheus-token, key: token}
+
+# Trained analyzer checkpoint (scripts/train_analyzer.py output).
+# Mount a volume containing anomaly_detection.pt at /app/models; without one the
+# API runs untrained and reports "model_trained": false.
+model:
+  existingClaim: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+service:
+  type: ClusterIP
+  port: 8000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: dos.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: dos-tls
+  #    hosts: [dos.example.com]
+
+# GET /metrics for Prometheus
+metrics:
+  enabled: true
+  # Add prometheus.io/* annotations for annotation-based scraping
+  podAnnotations: true
+  # Create a ServiceMonitor (requires the Prometheus Operator CRDs)
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+
+# Model loading makes startup take a while on small nodes
+startupProbe:
+  httpGet: {path: /health, port: http}
+  periodSeconds: 5
+  failureThreshold: 60
+livenessProbe:
+  httpGet: {path: /health, port: http}
+  periodSeconds: 20
+readinessProbe:
+  httpGet: {path: /health, port: http}
+  periodSeconds: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

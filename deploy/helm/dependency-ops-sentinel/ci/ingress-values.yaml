@@ -1,0 +1,19 @@
+# Used by CI to render the optional resources
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: dos.example.com
+      paths: [{path: /, pathType: Prefix}]
+  tls:
+    - secretName: dos-tls
+      hosts: [dos.example.com]
+metrics:
+  serviceMonitor:
+    enabled: true
+model:
+  existingClaim: dos-models
+config:
+  prometheus_source:
+    enabled: true
+    url: http://prometheus:9090

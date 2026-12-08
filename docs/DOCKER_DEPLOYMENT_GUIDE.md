@@ -473,7 +473,7 @@ docker volume ls | grep dependency-ops-sentinel
    - Create visualizations for your metrics
 
 5. **Deploy to Production:**
-   - Use Kubernetes manifests in `k8s/`
+   - Use the Helm chart (see [KUBERNETES.md](KUBERNETES.md))
    - Or use cloud container services (ECS, AKS, GKE)
 
 ---

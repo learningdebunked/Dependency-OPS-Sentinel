@@ -1,0 +1,20 @@
+apiVersion: v2
+name: dependency-ops-sentinel
+description: Dependency Ops Sentinel (DOS) - graph-based anomaly detection and root cause analysis for microservices
+type: application
+# Chart version: bump on any change to the chart itself
+version: 0.1.0
+# Default image tag
+appVersion: "0.2.0"
+kubeVersion: ">=1.23.0-0"
+home: https://github.com/learningdebunked/Dependency-OPS-Sentinel
+sources:
+  - https://github.com/learningdebunked/Dependency-OPS-Sentinel
+keywords:
+  - anomaly-detection
+  - root-cause-analysis
+  - observability
+  - aiops
+maintainers:
+  - name: Kapil Kumar Reddy Poreddy
+    url: https://github.com/learningdebunked

@@ -1,0 +1,31 @@
+Dependency Ops Sentinel {{ .Values.image.tag | default .Chart.AppVersion }} is deployed.
+
+1. Reach the API:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+   http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}/
+{{- end }}
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dos.fullname" . }} 8000:{{ .Values.service.port }}
+   then open http://localhost:8000/ (dashboard) or http://localhost:8000/docs (API)
+{{- end }}
+
+{{- if .Values.auth.enabled }}
+
+2. Write endpoints (POST /analyze, POST /broadcast, GET /collect-metrics) need an API key:
+   kubectl -n {{ .Release.Namespace }} get secret {{ include "dos.secretName" . }} -o jsonpath='{.data.api-key}' | base64 -d
+   Send it as the X-API-Key header.
+{{- end }}
+
+{{- if not .Values.model.existingClaim }}
+
+NOTE: no trained model is mounted, so anomaly scores are not meaningful
+("model_trained": false in /health). Train one with scripts/train_analyzer.py and
+mount it with --set model.existingClaim=<pvc containing anomaly_detection.pt>.
+{{- end }}
+
+{{- if gt (int .Values.replicaCount) 1 }}
+
+WARNING: replicaCount > 1. Each pod keeps its own /analyze history, so clients
+should stick to one pod.
+{{- end }}

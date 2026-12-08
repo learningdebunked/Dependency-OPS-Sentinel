@@ -1,0 +1,77 @@
+name: Helm chart
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CHART: deploy/helm/dependency-ops-sentinel
+
+jobs:
+  chart:
+    name: Lint and install Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.22.2
+
+      - name: Lint
+        run: |
+          helm lint "$CHART"
+          helm lint "$CHART" -f "$CHART/ci/ingress-values.yaml"
+
+      - name: Render and validate against Kubernetes schemas
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz \
+            | tar xz kubeconform
+          helm template dos "$CHART" > default.yaml
+          helm template dos "$CHART" -f "$CHART/ci/ingress-values.yaml" > full.yaml
+          # ServiceMonitor is a Prometheus Operator CRD with no built-in schema
+          ./kubeconform -strict -summary -ignore-missing-schemas default.yaml full.yaml
+
+      - name: Build the image
+        run: docker build -t dos:ci .
+
+      - uses: helm/kind-action@v1.15.2
+        with:
+          cluster_name: dos
+
+      - name: Install the chart and run its test
+        run: |
+          kind load docker-image dos:ci --name dos
+          helm install dos "$CHART" \
+            --set image.repository=dos --set image.tag=ci --set image.pullPolicy=Never \
+            --wait --timeout 10m
+          helm test dos --logs
+          kubectl get pods -o wide
+
+      - name: Check auth and metrics through the service
+        run: |
+          kubectl port-forward svc/dos-dependency-ops-sentinel 8000:8000 &
+          sleep 5
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS -o /dev/null http://127.0.0.1:8000/metrics
+          # write endpoints must reject requests without the generated API key
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/broadcast \
+            -H 'Content-Type: application/json' -d '{}')
+          test "$code" = 401
+          key=$(kubectl get secret dos-dependency-ops-sentinel-auth -o jsonpath='{.data.api-key}' | base64 -d)
+          curl -fsS -X POST http://127.0.0.1:8000/broadcast -H "X-API-Key: $key" \
+            -H 'Content-Type: application/json' -d '{}'
+
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          kubectl describe pods || true
+          kubectl logs -l app.kubernetes.io/name=dependency-ops-sentinel --tail=100 || true

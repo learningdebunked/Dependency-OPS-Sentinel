@@ -7,12 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Helm chart (`deploy/helm/dependency-ops-sentinel`): API keys generated into a Secret and kept on upgrade, `APP_ENV=production`, non-root read-only pod, probes, Prometheus annotations or ServiceMonitor, optional Ingress and model volume. CI lints it, validates it with kubeconform and installs it in kind (#20).
 - Prometheus metrics at `GET /metrics` (on by default, `monitoring.prometheus.enabled`): HTTP requests and latency by route template, analyzer runs, duration and anomalies, alerts by severity, model-loaded and tracked-graph gauges, WebSocket clients (#19).
 - Prometheus ingestion: `PrometheusIngestor` reads per-service metrics (configurable PromQL, service label, static or service-mesh edges, bearer token) into the `/analyze` snapshot format, and `scripts/watch_prometheus.py` streams them to the API. Configure it in the new `prometheus_source` section or with `PROMETHEUS_URL`/`PROMETHEUS_TOKEN` (#18).
 - `POST /analyze` now runs the analyzer on a snapshot of the whole service graph (`metrics` per service plus `edges`) and returns per-service anomaly probabilities, root causes by service name, severity and recommendations. Each distinct graph keeps its own history window (#17).
 - Training for `DependencyGraphAnalyzer`: `scripts/train_analyzer.py` and `dos_sentinel.core.training` generate labelled data from the simulator, train with class-weighted BCE, evaluate on an unseen simulated system (precision, recall, F1, AUROC) and save a checkpoint. The API loads it from `ml_models.anomaly_detection.model_path`, and `/health` reports `model_trained` (#16).
 
 ### Changed
+- The Docker image runs as an unprivileged user (UID 10001) instead of root.
 - `monitoring.prometheus.port` was removed (it was never used); metrics are served on the API port.
 - **Breaking:** `POST /analyze` takes a system snapshot instead of `{component_id, metrics}`, and its response format changed accordingly (#17).
 - The adaptive threshold now tracks the distribution of all services' scores instead of the per-step maximum, which drove it to ~1 whenever any service had an incident. Services are flagged above both the adaptive threshold and `min_anomaly_score` (default 0.5 in the API).

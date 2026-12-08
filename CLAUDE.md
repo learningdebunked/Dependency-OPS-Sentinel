@@ -89,6 +89,8 @@ The core engine lives in a single module, [src/dos_sentinel/core/analyzer.py](sr
 
 ## Repository layout
 
+- `deploy/helm/dependency-ops-sentinel/` — Helm chart; `.github/workflows/helm.yml` lints it, validates with kubeconform and installs it in kind (built image, `helm test`, auth check). Its templates are excluded from pre-commit's `check-yaml`.
+
 - `src/dos_sentinel/web/` — dashboard HTML served by the API (shipped as package data)
 - `scripts/` — launchers (`run_dashboard.py`, `start_dashboard.sh`) and `generate_visualizations.py` (writes to `docs/images/`)
 - `paper/` — `paper.tex`, `generate_figures.py` and its output in `paper/figures/`

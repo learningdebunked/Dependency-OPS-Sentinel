@@ -45,7 +45,7 @@ python -m uvicorn dos_sentinel.api.app:app --reload
 python simulations/monitor_simulation.py --duration 10
 ```
 
-Or run the full stack (API, Redis, Prometheus, Grafana) with `docker-compose up`. See the [Docker guide](docs/DOCKER_DEPLOYMENT_GUIDE.md).
+Or run the full stack (API, Redis, Prometheus, Grafana) with `docker-compose up` (see the [Docker guide](docs/DOCKER_DEPLOYMENT_GUIDE.md)), or deploy to Kubernetes with the [Helm chart](docs/KUBERNETES.md).
 </details>
 
 Next steps: the [dashboard guide](docs/DASHBOARD.md), the [quick start guide](docs/QUICKSTART_GUIDE.md) for the e-commerce case study, and the interactive API docs at http://localhost:8000/docs.
@@ -90,6 +90,7 @@ Each step corresponds to an algorithm in the [research paper](paper/paper.tex). 
 | Microservice simulator | ✅ Implemented | Realistic traffic, failure modes, cascading incidents |
 | `POST /analyze` endpoint | ✅ Implemented | Scores a snapshot of your service graph: per-service anomaly probabilities and root causes by name. See the [example](docs/MODEL_TRAINING_GUIDE.md#analyze-a-snapshot-through-the-api) |
 | Prometheus metric ingestion | ✅ Implemented | Reads per-service metrics with configurable PromQL and streams them to `/analyze`. See [docs/PROMETHEUS.md](docs/PROMETHEUS.md) |
+| Kubernetes deployment (Helm chart) | ✅ Implemented | Hardened, auth-on-by-default chart, tested in a kind cluster in CI. See [docs/KUBERNETES.md](docs/KUBERNETES.md) |
 | Kubernetes / cloud metric ingestion | 🔴 Stub | Connectors return mock data |
 | Prometheus `/metrics` endpoint | ✅ Implemented | Request, analyzer, alert and WebSocket metrics; scraped by the docker-compose Prometheus. See the [Docker guide](docs/DOCKER_DEPLOYMENT_GUIDE.md#-monitoring--metrics) |
 | Training stack (`modeling/`) | 🧪 Experimental | LSTM autoencoder, TCN, Transformer, multi-GPU training |
