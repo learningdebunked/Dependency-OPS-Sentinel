@@ -6,7 +6,8 @@ metadata:
     {{- include "dos.labels" . | nindent 4 }}
   annotations:
     "helm.sh/hook": test
-    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    # Kept after success so `helm test --logs` can read it; replaced on the next run
+    "helm.sh/hook-delete-policy": before-hook-creation
 spec:
   restartPolicy: Never
   securityContext:
