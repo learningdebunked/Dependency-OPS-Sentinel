@@ -166,7 +166,7 @@ Please follow our [Code of Conduct](CODE_OF_CONDUCT.md). Notable changes are lis
 ### Contributors
 
 - **Kapil Kumar Reddy Poreddy** ([@learningdebunked](https://github.com/learningdebunked)): creator and maintainer
-- **Susri** ([@susrita345](https://github.com/susrita345)): local setup testing on Windows, issue reporting, open-source community lead
+
 
 ---
 
