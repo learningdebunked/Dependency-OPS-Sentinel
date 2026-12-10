@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from dos_sentinel.core.thresholding.adaptive_threshold import AdaptiveThreshold
 
 MONDAY_10AM = datetime(2023, 1, 2, 10, 0)
@@ -72,3 +74,35 @@ def test_window_is_bounded():
     thresholder = AdaptiveThreshold(window_size=5)
     _feed(thresholder, VALUES, MONDAY_10AM)
     assert thresholder.get_current_stats()["history_size"] == 5
+
+
+def test_custom_context_factor_weight_and_persistence():
+    """Custom factor weights apply linearly (1 + w) and survive update() calls."""
+    thresholder = AdaptiveThreshold(warmup_period=5)
+    thresholder.update_context(MONDAY_10AM, custom_factors={"a": 0.5})
+
+    assert thresholder.get_context_factor() == pytest.approx(1.5)
+
+    result = _feed(thresholder, VALUES, MONDAY_10AM)
+    assert thresholder.get_context_factor() == pytest.approx(1.5)
+    assert result["context_factor"] == pytest.approx(1.5)
+
+    # Passing an explicit empty dict clears custom factors
+    thresholder.update_context(MONDAY_10AM, custom_factors={})
+    assert thresholder.get_context_factor() == pytest.approx(1.0)
+
+
+def test_warmup_consistency():
+    """Both update() and get_current_stats() return None during warm-up."""
+    thresholder = AdaptiveThreshold(warmup_period=5)
+
+    empty_stats = thresholder.get_current_stats()
+    assert empty_stats["threshold"] is None
+    assert empty_stats["context_factor"] is None
+
+    result = thresholder.update(0.5, timestamp=MONDAY_10AM)
+    stats = thresholder.get_current_stats()
+    assert result["threshold"] is None
+    assert result["context_factor"] is None
+    assert stats["threshold"] is None
+    assert stats["context_factor"] is None
