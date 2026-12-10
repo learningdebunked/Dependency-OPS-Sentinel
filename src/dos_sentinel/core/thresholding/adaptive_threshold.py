@@ -1,7 +1,6 @@
 # src/dos_sentinel/core/thresholding/adaptive_threshold.py
-import math
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -48,6 +47,10 @@ class AdaptiveThreshold:
         self.last_deployment_time: Optional[datetime] = None
         self.deployment_decay = 0.9
 
+        self.current_hour: int = 0
+        self.current_weekday: int = 0
+        self.custom_factors: Dict[str, float] = {}
+
     def update_context(
         self,
         timestamp: Optional[datetime] = None,
@@ -84,9 +87,9 @@ class AdaptiveThreshold:
             for factor, weight in self.custom_factors.items():
                 context_factor *= 1 + weight * self.custom_factors[factor]
 
-        return max(0.5, min(2.0, context_factor))
+        return float(max(0.5, min(2.0, context_factor)))
 
-    def update(self, value: float, timestamp: Optional[datetime] = None) -> Dict[str, float]:
+    def update(self, value: float, timestamp: Optional[datetime] = None) -> Dict[str, Any]:
         """Update the threshold with a new value and return threshold info."""
         if timestamp is None:
             timestamp = datetime.now()
@@ -122,7 +125,7 @@ class AdaptiveThreshold:
             self.values.pop(0)
             self.timestamps.pop(0)
 
-    def _calculate_stats(self) -> Dict[str, float]:
+    def _calculate_stats(self) -> Dict[str, Any]:
         """Calculate statistics on the current window"""
         if not self.values:
             return {
@@ -149,7 +152,7 @@ class AdaptiveThreshold:
             "count": len(values),
         }
 
-    def get_current_stats(self) -> Dict[str, float]:
+    def get_current_stats(self) -> Dict[str, Any]:
         """Get current statistics for monitoring."""
         stats = self._calculate_stats()
         if len(self.values) >= self.warmup_period:
