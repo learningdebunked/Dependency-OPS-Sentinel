@@ -1,0 +1,8 @@
+extends: topologies/shop.yaml
+name: shop-auth-bad-deploy
+description: A new version of auth rejects a fifth of logins and is five times slower. Only gateway calls it.
+seed: 103
+tags: [code, propagates]
+faults:
+  - {type: code_change, target: auth, start: 30, version: v2, error_rate: 0.2, latency_factor: 5, cpu_add: 10}
+expected: {root_cause: auth, fault_type: code_change}

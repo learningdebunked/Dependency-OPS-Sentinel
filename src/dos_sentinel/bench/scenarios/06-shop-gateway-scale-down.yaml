@@ -1,0 +1,8 @@
+extends: topologies/shop.yaml
+name: shop-gateway-scale-down
+description: gateway is scaled from 3 replicas to 1. The one left runs past capacity, queues and drops requests. Nothing it depends on changed.
+seed: 106
+tags: [scale, saturation]
+faults:
+  - {type: scale_down, target: gateway, start: 30, replicas: 1}
+expected: {root_cause: gateway, fault_type: scale_down}

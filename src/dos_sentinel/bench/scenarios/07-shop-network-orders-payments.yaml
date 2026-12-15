@@ -1,0 +1,8 @@
+extends: topologies/shop.yaml
+name: shop-network-orders-payments
+description: The network path from orders to payments adds 120 ms and drops 5% of packets. payments itself is healthy; orders and gateway look slow. The right answer is the link.
+seed: 107
+tags: [network, link]
+faults:
+  - {type: network_latency, target: orders->payments, start: 30, latency_ms: 120, loss: 0.05}
+expected: {root_cause: orders->payments, fault_type: network_latency}

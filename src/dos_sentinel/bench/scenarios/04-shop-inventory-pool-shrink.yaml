@@ -1,0 +1,8 @@
+extends: topologies/shop.yaml
+name: shop-inventory-pool-shrink
+description: A configuration change shrinks inventory's connection pool, cutting what it can handle to 30%. It saturates, queues and starts dropping requests. No code was deployed.
+seed: 104
+tags: [config, saturation]
+faults:
+  - {type: config_change, target: inventory, start: 30, capacity_factor: 0.3, description: "connection pool 50 -> 15"}
+expected: {root_cause: inventory, fault_type: config_change}

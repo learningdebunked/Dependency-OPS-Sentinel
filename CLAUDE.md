@@ -41,6 +41,9 @@ pytest tests/benchmark --benchmark-only
 # One-command demo: break payments, check DOS names it (builds a demo image with a trained model)
 docker compose up demo                    # or: python -m dos_sentinel.demo against a running API
 
+# RootBench: score DOS and baselines on fault scenarios (needs models/anomaly_detection.pt)
+python -m dos_sentinel.bench run          # see docs/ROOTBENCH.md
+
 # Docker stack (app + redis + prometheus + grafana)
 docker compose up
 ```
@@ -69,6 +72,7 @@ The core engine lives in a single module, [src/dos_sentinel/core/analyzer.py](sr
 **Training:** `scripts/train_analyzer.py` / `dos_sentinel.core.training` train `DependencyGraphAnalyzer` on `MicroserviceSimulator` incidents and write `models/anomaly_detection.pt` (gitignored; no weights ship). The app loads it at startup if present (`_load_analyzer`, `/health` → `model_trained`); otherwise it runs untrained and logs a warning. `score_windows()` is the batched scoring path shared by `forward()` and training; inputs are normalized with `feature_mean`/`feature_std` buffers saved in the checkpoint. Metrics are on simulated data only. `POST /analyze` takes a whole-system snapshot (`metrics` keyed by service with the `FEATURES` fields, plus `edges`) and runs `forward()`. `GraphAnalyzers` in `app.py` keeps one stateful analyzer per distinct (services, edges) graph (LRU, `max_tracked_graphs`), copied from the loaded weights, behind a lock; the endpoint is a sync `def` so FastAPI runs it in a threadpool.
 
 ### Supporting subsystems
+- **RootBench** ([src/dos_sentinel/bench/](src/dos_sentinel/bench/)) — benchmark: YAML scenarios (`bench/scenarios/`, shared `topologies/` via `extends`), a propagating simulator (`engine.py`: capacity/queueing, retries, timeouts, link faults, change events), adapters (`DOSAdapter`, `HTTPAdapter`, baselines), scoring and an RCAEval replay loader. Independent of `core/simulation.py`, which only feeds training.
 - **Config** ([src/dos_sentinel/config.py](src/dos_sentinel/config.py)) — Pydantic models loaded from `config.yaml` then **overridden by environment variables** (env always wins; see `_override_with_env_vars`, e.g. `APP_PORT`, `K8S_ENABLED`, `CLOUD_PROVIDER`). Access via the cached `get_config()` singleton; `reload_config()` rebuilds it. The analyzer's shape (`num_nodes`, `input_dim`, `hidden_dim`, `window_size`) comes from `config.ml_models.analyzer`.
 - **Ingestion** ([src/dos_sentinel/ingestion/](src/dos_sentinel/ingestion/)) — `DataIngestor` ABC coordinated by `DataIngestionManager`. `PrometheusIngestor` (`ingestion/prometheus.py`) is real: one instant PromQL query per model feature grouped by `service_label`, `fetch_snapshot()` returns the `/analyze` request format; configured via `prometheus_source` (off by default) and driven by `scripts/watch_prometheus.py`. Its `FEATURES` list duplicates `core.training.FEATURES` to avoid importing torch (a test keeps them equal). `KubernetesIngestor` / cloud-metrics still return **mock data**.
 - **Alerting** ([src/dos_sentinel/core/alerting/](src/dos_sentinel/core/alerting/)) — `AlertManager` with fingerprint-based dedup and time-window suppression, plus `EmailNotifier`/`SlackNotifier`/`PagerDutyNotifier` (only email is fully implemented). Notifiers are registered in `app.py` from `SMTP_*` env vars at startup.

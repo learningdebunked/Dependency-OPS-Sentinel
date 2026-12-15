@@ -1,0 +1,8 @@
+extends: topologies/shop.yaml
+name: shop-payments-bad-deploy
+description: A new version of payments fails a quarter of requests and is eight times slower. orders and gateway call it, so they slow down and fail too.
+seed: 101
+tags: [code, propagates]
+faults:
+  - {type: code_change, target: payments, start: 30, version: v2, error_rate: 0.25, latency_factor: 8, cpu_add: 20}
+expected: {root_cause: payments, fault_type: code_change}

@@ -1,0 +1,32 @@
+# Eleven services shaped like Google's Online Boutique demo: a frontend fanning out to
+# catalog, cart, currency and recommendation services, and a checkout that calls most of them.
+traffic: {entry: frontend, rps: 150}
+ticks: 60
+services:
+  frontend:       {replicas: 3, capacity_rps: 120, latency_ms: 8, cpu_base: 7, memory: 24}
+  ad:             {replicas: 1, capacity_rps: 100, latency_ms: 5, cpu_base: 5, memory: 22}
+  productcatalog: {replicas: 3, capacity_rps: 300, latency_ms: 4, cpu_base: 6, memory: 21}
+  cart:           {replicas: 2, capacity_rps: 100, latency_ms: 6, cpu_base: 6, memory: 23}
+  recommendation: {replicas: 2, capacity_rps: 100, latency_ms: 7, cpu_base: 6, memory: 25}
+  currency:       {replicas: 3, capacity_rps: 200, latency_ms: 3, cpu_base: 5, memory: 20}
+  shipping:       {replicas: 2, capacity_rps: 50, latency_ms: 5, cpu_base: 5, memory: 21}
+  checkout:       {replicas: 2, capacity_rps: 20, latency_ms: 10, cpu_base: 6, memory: 24}
+  payment:        {replicas: 1, capacity_rps: 40, latency_ms: 8, cpu_base: 5, memory: 22}
+  email:          {replicas: 1, capacity_rps: 40, latency_ms: 6, cpu_base: 5, memory: 22}
+  redis:          {replicas: 1, capacity_rps: 300, latency_ms: 1, cpu_base: 8, memory: 30}
+edges:
+  - {caller: frontend, dependency: ad, calls: 0.3}
+  - {caller: frontend, dependency: productcatalog, calls: 2.0}
+  - {caller: frontend, dependency: cart, calls: 0.5}
+  - {caller: frontend, dependency: recommendation, calls: 0.6}
+  - {caller: frontend, dependency: currency, calls: 1.5}
+  - {caller: frontend, dependency: shipping, calls: 0.2}
+  - {caller: frontend, dependency: checkout, calls: 0.1}
+  - {caller: checkout, dependency: payment, calls: 1.0}
+  - {caller: checkout, dependency: shipping, calls: 1.0}
+  - {caller: checkout, dependency: email, calls: 1.0}
+  - {caller: checkout, dependency: currency, calls: 2.0}
+  - {caller: checkout, dependency: cart, calls: 1.0}
+  - {caller: checkout, dependency: productcatalog, calls: 1.0}
+  - {caller: recommendation, dependency: productcatalog, calls: 1.0}
+  - {caller: cart, dependency: redis, calls: 1.0}

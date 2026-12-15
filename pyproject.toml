@@ -99,7 +99,13 @@ version = {attr = "dos_sentinel.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-dos_sentinel = ["web/*.html", "modeling/configs/*.yaml", "**/README.md"]
+dos_sentinel = [
+    "web/*.html",
+    "modeling/configs/*.yaml",
+    "bench/scenarios/*.yaml",
+    "bench/scenarios/topologies/*.yaml",
+    "**/README.md",
+]
 
 [tool.black]
 line-length = 100

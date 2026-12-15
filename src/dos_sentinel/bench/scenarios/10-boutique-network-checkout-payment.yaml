@@ -1,0 +1,8 @@
+extends: topologies/boutique.yaml
+name: boutique-network-checkout-payment
+description: The link from checkout to payment adds 200 ms and drops 8% of packets. payment is healthy; checkout and frontend suffer.
+seed: 110
+tags: [network, link]
+faults:
+  - {type: network_latency, target: checkout->payment, start: 30, latency_ms: 200, loss: 0.08}
+expected: {root_cause: checkout->payment, fault_type: network_latency}

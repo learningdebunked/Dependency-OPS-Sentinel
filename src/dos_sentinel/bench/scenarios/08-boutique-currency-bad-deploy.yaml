@@ -1,0 +1,8 @@
+extends: topologies/boutique.yaml
+name: boutique-currency-bad-deploy
+description: A new version of currency fails 15% of conversions and is six times slower. Both frontend and checkout call it.
+seed: 108
+tags: [code, propagates, shared-dependency]
+faults:
+  - {type: code_change, target: currency, start: 30, version: v2, error_rate: 0.15, latency_factor: 6, cpu_add: 15}
+expected: {root_cause: currency, fault_type: code_change}

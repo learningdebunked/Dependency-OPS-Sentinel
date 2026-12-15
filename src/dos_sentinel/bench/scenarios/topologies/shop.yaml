@@ -1,0 +1,17 @@
+# A small online shop: six services, two of which share a database.
+traffic: {entry: gateway, rps: 120}
+ticks: 60
+services:
+  gateway:   {replicas: 3, capacity_rps: 100, latency_ms: 6, cpu_base: 6, memory: 22}
+  auth:      {replicas: 2, capacity_rps: 120, latency_ms: 4, cpu_base: 5, memory: 20}
+  orders:    {replicas: 2, capacity_rps: 80, latency_ms: 8, cpu_base: 7, memory: 24}
+  payments:  {replicas: 2, capacity_rps: 50, latency_ms: 9, cpu_base: 6, memory: 23}
+  inventory: {replicas: 2, capacity_rps: 60, latency_ms: 5, cpu_base: 6, memory: 21}
+  db:        {replicas: 1, capacity_rps: 250, latency_ms: 3, cpu_base: 9, memory: 26}
+edges:
+  - {caller: gateway, dependency: auth, calls: 0.9}
+  - {caller: gateway, dependency: orders, calls: 0.5}
+  - {caller: orders, dependency: payments, calls: 0.6}
+  - {caller: orders, dependency: inventory, calls: 0.8}
+  - {caller: payments, dependency: db, calls: 1.0}
+  - {caller: inventory, dependency: db, calls: 1.0}

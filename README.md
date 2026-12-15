@@ -54,6 +54,8 @@ python -m dos_sentinel.demo                          # break payments; try --ser
 
 > **Status: alpha / research prototype.** Detection and root-cause analysis run end to end and are trained and tested on simulated incidents only; they haven't been evaluated on real systems yet. Some connectors are still stubs. See [Project status](#-project-status) for exactly what works today, and the [open issues](https://github.com/learningdebunked/Dependency-OPS-Sentinel/issues) for what's next.
 
+**How good is it?** [RootBench](docs/ROOTBENCH.md), our open benchmark, breaks services in ten scenarios (bad deploys, configuration changes, scale-downs, slow links) and scores DOS against simple baselines. Today's results, including where DOS falls short, are on that page; run them yourself with `python -m dos_sentinel.bench run`.
+
 If DOS is useful to you, a ⭐ helps other people find it.
 
 ---

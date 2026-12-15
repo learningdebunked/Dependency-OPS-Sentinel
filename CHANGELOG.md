@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- RootBench (`dos_sentinel.bench`, `python -m dos_sentinel.bench run`): an open benchmark for root-cause analysis. Ten YAML scenarios on two topologies where failures spread through the graph (bad deploys, configuration changes, scale-downs, slow links), with change events; adapters for DOS (in-process, optionally calibrated), any `/analyze` server, a z-score baseline and a random baseline; AC@k, Avg@5, detection, time-to-detect, false-alarm and victim-blame scores; a loader that replays RCAEval cases. CI runs it and posts results to the run summary. See [docs/ROOTBENCH.md](docs/ROOTBENCH.md) (#59).
 - One-command demo: `docker compose up demo` builds a demo image with a model trained on simulated incidents, runs a six-service shop where failures spread to callers, breaks `payments` and reports whether DOS names it as the root cause, in the terminal and on the dashboard. Without Docker: `python -m dos_sentinel.demo`. CI runs the command and fails if the root cause is wrong.
 - README: new top section with a demo GIF and the one-command quick start.
 - Helm chart (`deploy/helm/dependency-ops-sentinel`): API keys generated into a Secret and kept on upgrade, `APP_ENV=production`, non-root read-only pod, probes, Prometheus annotations or ServiceMonitor, optional Ingress and model volume. CI lints it, validates it with kubeconform and installs it in kind (#20).

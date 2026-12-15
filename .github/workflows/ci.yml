@@ -124,3 +124,29 @@ jobs:
       - name: Show logs
         if: always()
         run: docker compose --profile demo logs --tail 60 demo demo-api
+
+  rootbench:
+    name: RootBench
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install torch --index-url ${{ env.TORCH_INDEX_URL }}
+          python -m pip install -e .
+      - name: Train DOS
+        run: python scripts/train_analyzer.py
+      - name: Run the benchmark
+        run: |
+          python -m dos_sentinel.bench run --repeat 5 --quiet \
+            --json rootbench.json --markdown rootbench.md
+          { echo "## RootBench (5 seeds per scenario)"; echo; cat rootbench.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rootbench-results
+          path: rootbench.*

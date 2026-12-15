@@ -1,0 +1,8 @@
+extends: topologies/boutique.yaml
+name: boutique-cart-scale-down
+description: cart is scaled from 2 replicas to 1 and runs near capacity, so its latency climbs with load. frontend and checkout wait on it.
+seed: 109
+tags: [scale, saturation, propagates]
+faults:
+  - {type: scale_down, target: cart, start: 30, replicas: 1}
+expected: {root_cause: cart, fault_type: scale_down}

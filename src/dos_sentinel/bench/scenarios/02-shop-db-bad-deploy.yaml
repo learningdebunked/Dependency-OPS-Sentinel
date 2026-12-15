@@ -1,0 +1,8 @@
+extends: topologies/shop.yaml
+name: shop-db-bad-deploy
+description: A bad release of the shared database slows every query. payments and inventory both depend on it, so the failure fans out through two paths.
+seed: 102
+tags: [code, propagates, shared-dependency]
+faults:
+  - {type: code_change, target: db, start: 30, version: v2, error_rate: 0.1, latency_factor: 6, cpu_add: 15}
+expected: {root_cause: db, fault_type: code_change}

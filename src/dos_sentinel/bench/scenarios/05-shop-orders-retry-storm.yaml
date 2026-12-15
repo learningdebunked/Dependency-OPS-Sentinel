@@ -1,0 +1,8 @@
+extends: topologies/shop.yaml
+name: shop-orders-retry-storm
+description: A configuration change gives orders an aggressive 20 ms timeout with 3 retries. Calls to payments time out and are retried, so payments gets more load and looks unhealthy, but the cause is the change on orders.
+seed: 105
+tags: [config, retries, misleading]
+faults:
+  - {type: config_change, target: orders, start: 30, timeout_ms: 20, retries: 3, description: "timeout 1000 ms -> 20 ms, retries 0 -> 3"}
+expected: {root_cause: orders, fault_type: config_change}
