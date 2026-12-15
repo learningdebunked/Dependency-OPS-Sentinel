@@ -70,7 +70,8 @@ One seed per scenario:
   service against its own history.
 - **`dos-calibrated`** is DOS with each service's metrics rescaled using only its first 10
   snapshots. It then detects every fault within a tick and ranks about as well as the
-  z-score baseline, with fewer victims blamed (34% vs 40%) but more false alarms (30% vs 0%).
+  z-score baseline, with slightly fewer victims blamed (34–36% vs 40%) but more false alarms
+  (between 4% and 30% of cases, depending on the training run, vs 0%).
 - **Shared dependencies are hard.** When `db` breaks, the calibrated model usually blames
   `payments`, one of the two services that call it.
 - **No tool can name a slow link yet.** All of them blame the caller (`orders`, `checkout`).
