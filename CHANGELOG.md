@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- One-command demo: `docker compose up demo` builds a demo image with a model trained on simulated incidents, runs a six-service shop where failures spread to callers, breaks `payments` and reports whether DOS names it as the root cause, in the terminal and on the dashboard. Without Docker: `python -m dos_sentinel.demo`. CI runs the command and fails if the root cause is wrong.
+- README: new top section with a demo GIF and the one-command quick start.
 - Helm chart (`deploy/helm/dependency-ops-sentinel`): API keys generated into a Secret and kept on upgrade, `APP_ENV=production`, non-root read-only pod, probes, Prometheus annotations or ServiceMonitor, optional Ingress and model volume. CI lints it, validates it with kubeconform and installs it in kind (#20).
 - Prometheus metrics at `GET /metrics` (on by default, `monitoring.prometheus.enabled`): HTTP requests and latency by route template, analyzer runs, duration and anomalies, alerts by severity, model-loaded and tracked-graph gauges, WebSocket clients (#19).
 - Prometheus ingestion: `PrometheusIngestor` reads per-service metrics (configurable PromQL, service label, static or service-mesh edges, bearer token) into the `/analyze` snapshot format, and `scripts/watch_prometheus.py` streams them to the API. Configure it in the new `prometheus_source` section or with `PROMETHEUS_URL`/`PROMETHEUS_TOKEN` (#18).
@@ -14,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Training for `DependencyGraphAnalyzer`: `scripts/train_analyzer.py` and `dos_sentinel.core.training` generate labelled data from the simulator, train with class-weighted BCE, evaluate on an unseen simulated system (precision, recall, F1, AUROC) and save a checkpoint. The API loads it from `ml_models.anomaly_detection.model_path`, and `/health` reports `model_trained` (#16).
 
 ### Changed
+- The Dockerfile has `demo` and `app` stages; `app` (no model weights) is still the default target. `models/` is excluded from the build context.
+- Removed the obsolete `version` key from `docker-compose.yml`.
 - The Docker image runs as an unprivileged user (UID 10001) instead of root.
 - `monitoring.prometheus.port` was removed (it was never used); metrics are served on the API port.
 - **Breaking:** `POST /analyze` takes a system snapshot instead of `{component_id, metrics}`, and its response format changed accordingly (#17).

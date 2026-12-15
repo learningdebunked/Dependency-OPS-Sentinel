@@ -38,8 +38,11 @@ mypy src          # not enforced yet
 # Benchmarks are skipped by default (--benchmark-skip in addopts)
 pytest tests/benchmark --benchmark-only
 
+# One-command demo: break payments, check DOS names it (builds a demo image with a trained model)
+docker compose up demo                    # or: python -m dos_sentinel.demo against a running API
+
 # Docker stack (app + redis + prometheus + grafana)
-docker-compose up
+docker compose up
 ```
 
 `scripts/run_dashboard.py` and `scripts/start_dashboard.sh` launch the API server **and** `simulations/web_simulation.py` together — note these use the richer `web_simulation.py`, not the lighter standalone `simulations/monitor_simulation.py`.

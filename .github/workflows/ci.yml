@@ -111,3 +111,16 @@ jobs:
       - name: Show container logs
         if: always()
         run: docker logs dos 2>&1 | tail -50
+
+  demo:
+    name: One-command demo finds the root cause
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run `docker compose up demo` and require the right root cause
+        env:
+          DEMO_LINGER: "0"
+        run: docker compose up --build --exit-code-from demo demo
+      - name: Show logs
+        if: always()
+        run: docker compose --profile demo logs --tail 60 demo demo-api

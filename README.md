@@ -1,54 +1,60 @@
 # Dependency Ops Sentinel (DOS)
 
 [![CI](https://github.com/learningdebunked/Dependency-OPS-Sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/learningdebunked/Dependency-OPS-Sentinel/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/learningdebunked/Dependency-OPS-Sentinel/actions/workflows/codeql.yml/badge.svg)](https://github.com/learningdebunked/Dependency-OPS-Sentinel/actions/workflows/codeql.yml)
+[![PyPI](https://img.shields.io/pypi/v/dependency-ops-sentinel.svg)](https://pypi.org/project/dependency-ops-sentinel/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![CodeQL](https://github.com/learningdebunked/Dependency-OPS-Sentinel/actions/workflows/codeql.yml/badge.svg)](https://github.com/learningdebunked/Dependency-OPS-Sentinel/actions/workflows/codeql.yml)
 
-**Find out which service broke and why, before your users do.**
+**When one microservice breaks, every service that calls it looks broken too. DOS tells you which one actually broke.**
 
-DOS watches a microservice system as a *dependency graph*. It combines graph neural networks, which see how services affect each other, with temporal models, which see how each metric changes over time. It uses them to detect anomalies, trace them back to a likely root cause, and optionally trigger guarded remediation.
+DOS is an open-source root-cause finder for microservices. It reads per-service metrics and your dependency graph, flags what's anomalous with a graph neural network and a temporal model, and uses causal discovery to name the service where the problem started.
 
-![Live dashboard](docs/images/dashboard.png)
+![A bad deploy hits payments; DOS flags payments, orders and gateway and names payments as the root cause](docs/images/demo.gif)
 
-> **Status: alpha / research prototype.** The detection and causal-analysis pipeline runs end to end and can be trained on simulated incidents, but it hasn't been evaluated on real systems, live data connectors are still stubs, and the dashboard runs on simulated data. See [Project status](#-project-status) for exactly what works today.
+*Above: a bad deploy makes `payments` fail. `orders` and `gateway` call it, so they turn red too. DOS names `payments`.*
 
----
+## ⚡ See it in one command
 
-## ⚡ Quick start
-
-Requires **Python 3.10+**.
+Requires Docker.
 
 ```bash
 git clone https://github.com/learningdebunked/Dependency-OPS-Sentinel.git
 cd Dependency-OPS-Sentinel
-python3 -m venv venv && source venv/bin/activate     # Windows: venv\Scripts\activate
-
-# Optional: CPU-only PyTorch is a much smaller download
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-
-pip install -e .
-python scripts/run_dashboard.py 10    # API + simulated system for 10 minutes
+docker compose up demo
 ```
 
-Then open **http://localhost:8000**. You'll see 11 simulated microservices with live CPU, memory, latency and error rates, with incidents injected at random.
+Open **http://localhost:8000** and watch. A simulated shop of six services runs healthy for about 30 seconds, then a broken version of `payments` is deployed and DOS reports the root cause in the dashboard and in the terminal. The first run builds the image and trains the model on simulated incidents, which takes a few minutes; after that the demo starts in seconds. CI runs this exact command and fails if DOS blames the wrong service.
 
 <details>
-<summary>Prefer two terminals, or Docker?</summary>
+<summary>Without Docker</summary>
+
+Requires **Python 3.10+**.
 
 ```bash
-# Terminal 1: API server (serves the dashboard)
-python -m uvicorn dos_sentinel.api.app:app --reload
+python3 -m venv venv && source venv/bin/activate     # Windows: venv\Scripts\activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # optional, smaller download
+pip install -e .
 
-# Terminal 2: feed it simulated metrics
-python simulations/monitor_simulation.py --duration 10
+python scripts/train_analyzer.py                     # ~1 minute, writes models/anomaly_detection.pt
+python -m uvicorn dos_sentinel.api.app:app &         # API + dashboard on http://localhost:8000
+python -m dos_sentinel.demo                          # break payments; try --service inventory
 ```
-
-Or run the full stack (API, Redis, Prometheus, Grafana) with `docker-compose up` (see the [Docker guide](docs/DOCKER_DEPLOYMENT_GUIDE.md)), or deploy to Kubernetes with the [Helm chart](docs/KUBERNETES.md).
 </details>
 
-Next steps: the [dashboard guide](docs/DASHBOARD.md), the [quick start guide](docs/QUICKSTART_GUIDE.md) for the e-commerce case study, and the interactive API docs at http://localhost:8000/docs.
+<details>
+<summary>Other ways to run it</summary>
+
+- **Live dashboard with random incidents:** `python scripts/run_dashboard.py 10` (11 simulated services for 10 minutes; this path doesn't use the model).
+- **Your own metrics:** send snapshots to `POST /analyze` ([example](docs/MODEL_TRAINING_GUIDE.md#analyze-a-snapshot-through-the-api)), or stream them from Prometheus ([guide](docs/PROMETHEUS.md)).
+- **Full stack** (API, Redis, Prometheus, Grafana): `docker compose up` ([Docker guide](docs/DOCKER_DEPLOYMENT_GUIDE.md)).
+- **Kubernetes:** the [Helm chart](docs/KUBERNETES.md).
+- **From PyPI:** `pip install dependency-ops-sentinel`.
+</details>
+
+> **Status: alpha / research prototype.** Detection and root-cause analysis run end to end and are trained and tested on simulated incidents only; they haven't been evaluated on real systems yet. Some connectors are still stubs. See [Project status](#-project-status) for exactly what works today, and the [open issues](https://github.com/learningdebunked/Dependency-OPS-Sentinel/issues) for what's next.
+
+If DOS is useful to you, a ⭐ helps other people find it.
 
 ---
 
@@ -83,11 +89,12 @@ Each step corresponds to an algorithm in the [research paper](paper/paper.tex). 
 | Graph + temporal anomaly detection (`core/analyzer.py`) | ✅ Trainable | GATv2/specialized GAT + BiLSTM with attention. `python scripts/train_analyzer.py` trains it on simulated incidents in ~1 minute (held-out AUROC 0.99 on simulated data). No pretrained weights ship, and it hasn't been evaluated on real incidents yet. See the [training guide](docs/MODEL_TRAINING_GUIDE.md#-training-the-core-analyzer-used-by-the-api) |
 | Adaptive thresholding | ✅ Implemented | MAD-based, time-of-day/deployment aware |
 | Root cause analysis | ✅ Implemented | PC algorithm + graph propagation; advanced RCA (Granger causality, interventions) needs the `viz` extra |
-| Alert manager | ✅ Implemented | Fingerprint dedup, suppression rules, acknowledgement |
+| Alert manager | 🟡 Partial | Alerts and acknowledgement work; deduplication is broken ([#32](https://github.com/learningdebunked/Dependency-OPS-Sentinel/issues/32)) |
 | Notifications | 🟡 Partial | Email works; Slack and PagerDuty are stubs |
 | Guarded remediation | 🟡 Opt-in | Framework works; no actions ship by default ([why](#-security)) |
 | Live dashboard + WebSocket API | ✅ Implemented | Driven by simulated data |
-| Microservice simulator | ✅ Implemented | Realistic traffic, failure modes, cascading incidents |
+| Microservice simulator | ✅ Implemented | Traffic patterns and failure modes for training; failures don't yet spread between services ([#43](https://github.com/learningdebunked/Dependency-OPS-Sentinel/issues/43)) |
+| One-command demo (`dos_sentinel.demo`) | ✅ Implemented | Six-service shop where failures spread to callers; checked in CI |
 | `POST /analyze` endpoint | ✅ Implemented | Scores a snapshot of your service graph: per-service anomaly probabilities and root causes by name. See the [example](docs/MODEL_TRAINING_GUIDE.md#analyze-a-snapshot-through-the-api) |
 | Prometheus metric ingestion | ✅ Implemented | Reads per-service metrics with configurable PromQL and streams them to `/analyze`. See [docs/PROMETHEUS.md](docs/PROMETHEUS.md) |
 | Kubernetes deployment (Helm chart) | ✅ Implemented | Hardened, auth-on-by-default chart, tested in a kind cluster in CI. See [docs/KUBERNETES.md](docs/KUBERNETES.md) |
