@@ -69,6 +69,9 @@ def main(argv=None) -> int:
     run_p.add_argument("--quiet", action="store_true")
 
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # reports use ✅/❌, which cp1252 consoles can't show
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
     if args.command == "list":
         for s in load_suite():
@@ -101,9 +104,9 @@ def main(argv=None) -> int:
     report = markdown(results)
     print(report)
     if args.markdown:
-        Path(args.markdown).write_text(report)
+        Path(args.markdown).write_text(report, encoding="utf-8")
     if args.json:
-        Path(args.json).write_text(to_json(results))
+        Path(args.json).write_text(to_json(results), encoding="utf-8")
     return 0
 
 

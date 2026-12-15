@@ -220,9 +220,9 @@ def test_cli_runs_baselines_and_writes_reports(tmp_path, capsys):
         ]
     )
     assert code == 0
-    data = json.loads(out_json.read_text())
+    data = json.loads(out_json.read_text(encoding="utf-8"))
     assert set(data["summary"]) == {"z-score", "random"}
-    assert "| z-score | 1 | 100%" in out_md.read_text()
+    assert "| z-score | 1 | 100%" in out_md.read_text(encoding="utf-8")
 
 
 def _write_rcaeval_case(root, service="cart", fault="cpu", n=1, inject=1_700_000_600):
