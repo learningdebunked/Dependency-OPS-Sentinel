@@ -174,7 +174,7 @@ Please follow our [Code of Conduct](CODE_OF_CONDUCT.md). Notable changes are lis
 
 - **Kapil Kumar Reddy Poreddy** ([@learningdebunked](https://github.com/learningdebunked)): creator and maintainer
 - **Ajit Sahu** : Maintainer
-- **Jyotheeswara Gottam ** : ([@gjreddy](https://github.com/gjreddy/)): Maintainer
+- **Jyotheeswara Gottam** : ([@gjreddy](https://github.com/gjreddy/)): Maintainer
 
 
 ---
