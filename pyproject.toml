@@ -31,7 +31,8 @@ classifiers = [
 # Runtime dependencies: everything imported by the API server and core engine,
 # plus the HTTP clients used by the dashboard simulations and launchers.
 dependencies = [
-    "torch>=2.0.0",
+    # torch 2.16 removed torch.jit.script, which torch-geometric 2.8.1 still calls at import
+    "torch>=2.0.0,<2.16",
     "torch-geometric>=2.3.0",
     "numpy>=1.24.0",
     "pandas>=2.0.0",
