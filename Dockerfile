@@ -20,7 +20,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 # CPU-only PyTorch keeps the image several GB smaller; override for GPU builds
 ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
-RUN pip install --no-cache-dir torch --index-url ${TORCH_INDEX_URL} \
+RUN pip install --no-cache-dir "torch<2.16" --index-url ${TORCH_INDEX_URL} \
     && pip install --no-cache-dir .
 
 # Copy the rest of the project (configs, simulations, scripts)
