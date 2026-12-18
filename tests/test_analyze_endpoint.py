@@ -101,3 +101,26 @@ def test_analyze_requires_api_key_when_enabled(use_trained, monkeypatch):
     assert client.post("/analyze", json=snapshot).status_code == 401
     ok = client.post("/analyze", json=snapshot, headers={"X-API-Key": "k"})
     assert ok.status_code == 200
+
+
+def test_repeated_incident_sends_one_alert_per_dedupe_key(use_trained, monkeypatch):
+    query = use_trained
+    manager = app_module.AlertManager(dedupe_window=60)
+    sent = []
+    manager.register_notification_channel("test", sent.append)
+    monkeypatch.setattr(app_module, "alert_manager", manager)
+    monkeypatch.setattr(app_module.config.alerting, "enabled", True)
+
+    alerting_responses = []
+    for t in range(60):
+        data = client.post("/analyze", json=_snapshot(query, t)).json()
+        flagged = [s["name"] for s in data["services"] if s["is_anomaly"]]
+        if flagged and data["severity"] in ("high", "critical"):
+            top_cause = data["root_causes"][0]["service"] if data["root_causes"] else flagged[0]
+            alerting_responses.append(f"{top_cause}-{data['severity']}")
+
+    keys = set(alerting_responses)
+    assert len(alerting_responses) > len(keys), "the incident should repeat across snapshots"
+    # Each ongoing incident is sent once, not once per snapshot.
+    assert len(sent) == len(keys)
+    assert len({alert.fingerprint for alert in sent}) == len(keys)
