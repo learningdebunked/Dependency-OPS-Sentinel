@@ -346,9 +346,11 @@ class AdvancedRCA:
 
                 treatment = df[u].values
                 outcome = df[v].values
-                parents = list(causal_graph.predecessors(v))
+                # Adjust for the treatment's parents; the outcome's parents include the
+                # treatment itself, which made the propensity model predict it from itself.
+                parents = _backdoor_covariates(causal_graph, u, v, df.columns)
 
-                if len(parents) > 1:
+                if parents:
                     covariates = df[parents].values
 
                     # Standardize covariates
@@ -389,8 +391,8 @@ class AdvancedRCA:
                             effects[(u, v)] = {
                                 "effect": wls_results.params[1],
                                 "p_value": wls_results.pvalues[1],
-                                "ci_lower": wls_results.conf_int().iloc[1, 0],
-                                "ci_upper": wls_results.conf_int().iloc[1, 1],
+                                "ci_lower": np.asarray(wls_results.conf_int())[1, 0],
+                                "ci_upper": np.asarray(wls_results.conf_int())[1, 1],
                             }
 
                 # Fallback to simple regression
@@ -401,8 +403,8 @@ class AdvancedRCA:
                         effects[(u, v)] = {
                             "effect": model.params[1],
                             "p_value": model.pvalues[1],
-                            "ci_lower": model.conf_int().iloc[1, 0],
-                            "ci_upper": model.conf_int().iloc[1, 1],
+                            "ci_lower": np.asarray(model.conf_int())[1, 0],
+                            "ci_upper": np.asarray(model.conf_int())[1, 1],
                         }
 
             except Exception as e:
@@ -805,9 +807,30 @@ class AdvancedRCA:
         return augmented
 
 
+def _backdoor_covariates(
+    causal_graph: nx.DiGraph, treatment: str, outcome: str, columns
+) -> List[str]:
+    """
+    Covariates to adjust for when estimating ``treatment``'s effect on ``outcome``.
+
+    The parents of the treatment block every backdoor path (they can't be descendants of
+    it in a DAG). In a CPDAG an undirected edge appears in both directions, so its other end
+    counts as a parent too. The treatment and outcome themselves are never included.
+    """
+    available = set(columns)
+    return [
+        p
+        for p in causal_graph.predecessors(treatment)
+        if p not in (treatment, outcome) and p in available
+    ]
+
+
 class AdvancedRCACausal(AdvancedRCA):
     """
     Enhanced RCA with advanced causal inference capabilities.
+
+    Effects are estimated for a binarized treatment (above vs. at or below its median)
+    except by ``regression``, which reports the slope per unit of treatment.
     """
 
     def estimate_intervention_effects(
@@ -816,37 +839,39 @@ class AdvancedRCACausal(AdvancedRCA):
         causal_graph: nx.DiGraph,
         method: str = "propensity_score",
         n_bootstrap: int = 100,
+        random_state: Optional[int] = 0,
     ) -> Dict[Tuple[str, str], Dict]:
         """
         Estimate intervention effects using specified method.
 
         Args:
             df: DataFrame with time series data
-            causal_graph: Causal graph
+            causal_graph: Causal graph. For each edge ``u -> v``, the parents of ``u``
+                are used as covariates (the backdoor adjustment set).
             method: Estimation method ('propensity_score', 'matching', 'regression')
             n_bootstrap: Number of bootstrap samples for confidence intervals
+            random_state: Seed for the bootstrap samples
 
         Returns:
             Dictionary mapping (cause, effect) to effect estimates
         """
         effects = {}
+        rng = np.random.default_rng(random_state)
 
         for u, v in causal_graph.edges():
             try:
-                if method == "propensity_score":
-                    effect = self._estimate_with_propensity_score(df, u, v)
-                elif method == "matching":
-                    effect = self._estimate_with_matching(df, u, v)
-                else:
-                    effect = self._estimate_with_regression(df, u, v)
+                covariates = _backdoor_covariates(causal_graph, u, v, df.columns)
+                effect = self._estimate(df, u, v, method, covariates)
+                effect["covariates"] = covariates
 
                 # Add bootstrap confidence intervals if requested
                 if n_bootstrap > 1:
                     bootstrap_effects = [
-                        self._bootstrap_effect(df, u, v, method) for _ in range(n_bootstrap)
+                        self._bootstrap_effect(df, u, v, method, covariates, rng)
+                        for _ in range(n_bootstrap)
                     ]
-                    effect["ci_lower"] = np.percentile(bootstrap_effects, 2.5)
-                    effect["ci_upper"] = np.percentile(bootstrap_effects, 97.5)
+                    effect["ci_lower"] = float(np.percentile(bootstrap_effects, 2.5))
+                    effect["ci_upper"] = float(np.percentile(bootstrap_effects, 97.5))
 
                 effects[(u, v)] = effect
 
@@ -856,80 +881,109 @@ class AdvancedRCACausal(AdvancedRCA):
 
         return effects
 
+    def _estimate(
+        self,
+        df: pd.DataFrame,
+        treatment: str,
+        outcome: str,
+        method: str,
+        covariates: Optional[List[str]] = None,
+    ) -> Dict[str, float]:
+        if method == "propensity_score":
+            return self._estimate_with_propensity_score(df, treatment, outcome, covariates)
+        if method == "matching":
+            return self._estimate_with_matching(df, treatment, outcome, covariates=covariates)
+        return self._estimate_with_regression(df, treatment, outcome, covariates)
+
+    @staticmethod
+    def _covariates(
+        df: pd.DataFrame, treatment: str, outcome: str, covariates: Optional[List[str]]
+    ) -> List[str]:
+        """Given covariates, or every other column when none are given."""
+        if covariates is None:
+            return [c for c in df.columns if c not in (treatment, outcome)]
+        return [c for c in covariates if c not in (treatment, outcome)]
+
+    @staticmethod
+    def _binarize(series: pd.Series) -> np.ndarray:
+        return (series > series.median()).astype(int).values
+
     def _estimate_with_propensity_score(
-        self, df: pd.DataFrame, treatment: str, outcome: str
+        self,
+        df: pd.DataFrame,
+        treatment: str,
+        outcome: str,
+        covariates: Optional[List[str]] = None,
     ) -> Dict[str, float]:
         """
-        Estimate treatment effect using propensity score weighting.
+        Estimate treatment effect using inverse propensity weighting.
+
+        ``covariates`` defaults to every column except the treatment and the outcome.
         """
-        # Prepare data
-        X = df[[c for c in df.columns if c != outcome]]  # Covariates
-        y = df[outcome]
-        t = (df[treatment] > df[treatment].median()).astype(int)  # Binarize treatment
+        covariates = self._covariates(df, treatment, outcome, covariates)
+        y = df[outcome].values
+        t = self._binarize(df[treatment])
+        if t.min() == t.max():
+            raise ValueError(f"{treatment} has no variation above and below its median")
 
-        # Estimate propensity scores
-        ps_model = LogisticRegression(penalty="l2", C=1.0, max_iter=1000)
-        ps_model.fit(X, t)
-        ps = ps_model.predict_proba(X)[:, 1]
+        if covariates:
+            X = StandardScaler().fit_transform(df[covariates])
+            ps_model = LogisticRegression(penalty="l2", C=1.0, max_iter=1000)
+            ps_model.fit(X, t)
+            ps = ps_model.predict_proba(X)[:, 1]
+        else:
+            ps = np.full(len(t), t.mean())
 
-        # Calculate weights
-        weights = np.where(
-            t == 1,
-            1 / np.maximum(ps, 0.05),  # Clip to avoid extreme weights
-            1 / np.maximum(1 - ps, 0.05),
-        )
+        # Clip to avoid extreme weights
+        weights = np.where(t == 1, 1 / np.maximum(ps, 0.05), 1 / np.maximum(1 - ps, 0.05))
 
-        # Weighted regression
-        X_adj = sm.add_constant(df[[treatment]])
-        wls_model = sm.WLS(y, X_adj, weights=weights)
-        wls_results = wls_model.fit()
+        # Weighted difference in means between the treated and control groups
+        wls_results = sm.WLS(y, sm.add_constant(t.astype(float)), weights=weights).fit()
 
         return {
-            "effect": wls_results.params[1],
-            "p_value": wls_results.pvalues[1],
+            "effect": float(wls_results.params[1]),
+            "p_value": float(wls_results.pvalues[1]),
             "method": "propensity_score",
         }
 
     def _estimate_with_matching(
-        self, df: pd.DataFrame, treatment: str, outcome: str, n_neighbors: int = 5
+        self,
+        df: pd.DataFrame,
+        treatment: str,
+        outcome: str,
+        n_neighbors: int = 5,
+        covariates: Optional[List[str]] = None,
     ) -> Dict[str, float]:
         """
-        Estimate treatment effect using nearest neighbor matching.
+        Estimate the effect on the treated using nearest-neighbour matching on covariates.
+
+        ``covariates`` defaults to every column except the treatment and the outcome.
         """
         from sklearn.neighbors import NearestNeighbors
 
-        # Prepare data
-        X = df[[c for c in df.columns if c != outcome]]  # Covariates
+        covariates = self._covariates(df, treatment, outcome, covariates)
         y = df[outcome].values
-        t = (df[treatment] > df[treatment].median()).astype(int).values  # Treatment
-        X_std = StandardScaler().fit_transform(X)
-
-        # Fit nearest neighbors
-        nbrs = NearestNeighbors(n_neighbors=n_neighbors).fit(X_std)
-
-        # Find matches for each treated unit
+        t = self._binarize(df[treatment])
         treated_idx = np.where(t == 1)[0]
         control_idx = np.where(t == 0)[0]
+        if len(treated_idx) == 0 or len(control_idx) == 0:
+            raise ValueError(f"{treatment} has no variation above and below its median")
 
-        # Calculate treatment effect for each treated unit
-        treatment_effects = []
-        for i in treated_idx:
-            # Find nearest neighbors in control group
-            _, neighbor_indices = nbrs.kneighbors(X_std[i].reshape(1, -1))
-            matched_controls = [idx for idx in neighbor_indices[0] if idx in control_idx]
+        if covariates:
+            X_std = StandardScaler().fit_transform(df[covariates])
+            k = min(n_neighbors, len(control_idx))
+            nbrs = NearestNeighbors(n_neighbors=k).fit(X_std[control_idx])
+            _, neighbors = nbrs.kneighbors(X_std[treated_idx])
+            matched = y[control_idx][neighbors].mean(axis=1)
+        else:
+            matched = np.full(len(treated_idx), y[control_idx].mean())
 
-            if matched_controls:
-                # Calculate treatment effect
-                treatment_effect = y[i] - np.mean(y[matched_controls])
-                treatment_effects.append(treatment_effect)
-
-        # Calculate average treatment effect
-        ate = np.mean(treatment_effects) if treatment_effects else 0
-        p_value = stats.ttest_1samp(treatment_effects, 0).pvalue if treatment_effects else 1.0
+        treatment_effects = y[treated_idx] - matched
+        p_value = stats.ttest_1samp(treatment_effects, 0).pvalue if len(treated_idx) > 1 else 1.0
 
         return {
-            "effect": ate,
-            "p_value": p_value,
+            "effect": float(np.mean(treatment_effects)),
+            "p_value": float(p_value),
             "n_treated": len(treated_idx),
             "method": "matching",
         }
@@ -941,6 +995,7 @@ class AdvancedRCACausal(AdvancedRCA):
         outcome: str,
         treatment_value: float,
         method: str = "linear",
+        covariates: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Estimate counterfactual outcomes.
@@ -951,78 +1006,84 @@ class AdvancedRCACausal(AdvancedRCA):
             outcome: Name of outcome variable
             treatment_value: Value to set treatment to
             method: Method for estimation ('linear', 'rf')
+            covariates: Variables to model the outcome with besides the treatment.
+                Defaults to every other column; pass the treatment's parents in the causal
+                graph so that descendants of the treatment aren't held fixed.
 
         Returns:
             Dictionary with counterfactual estimates
         """
-        # Prepare data
-        X = df[[c for c in df.columns if c != outcome]]  # Covariates
+        covariates = self._covariates(df, treatment, outcome, covariates)
+        X = df[[treatment] + covariates].astype(float)
         y = df[outcome]
 
         if method == "rf":
             model = RandomForestRegressor(n_estimators=100, random_state=42)
+            model.fit(X, y)
         else:  # linear
-            X = sm.add_constant(X)
+            X = sm.add_constant(X, has_constant="add")
             model = sm.OLS(y, X).fit()
 
         # Create counterfactual data
         X_cf = X.copy()
         X_cf[treatment] = treatment_value
-
-        # Predict counterfactual
-        if method == "rf":
-            model.fit(X, y)
-            y_cf = model.predict(X_cf)
-        else:
-            y_cf = model.predict(X_cf)
-
-        # Calculate treatment effect
-        ate = np.mean(y_cf - y)
+        y_cf = np.asarray(model.predict(X_cf))
+        y_fit = np.asarray(model.predict(X))
 
         return {
             "expected_outcome": float(np.mean(y_cf)),
-            "treatment_effect": float(ate),
+            "treatment_effect": float(np.mean(y_cf - y_fit)),
             "method": method,
         }
 
     def _bootstrap_effect(
-        self, df: pd.DataFrame, treatment: str, outcome: str, method: str
+        self,
+        df: pd.DataFrame,
+        treatment: str,
+        outcome: str,
+        method: str,
+        covariates: Optional[List[str]] = None,
+        rng: Optional[np.random.Generator] = None,
     ) -> float:
         """
         Bootstrap a single effect estimate.
         """
-        # Sample with replacement
-        sample_idx = np.random.choice(len(df), size=len(df), replace=True)
-        df_sample = df.iloc[sample_idx]
-
-        # Estimate effect
-        if method == "propensity_score":
-            effect = self._estimate_with_propensity_score(df_sample, treatment, outcome)
-        elif method == "matching":
-            effect = self._estimate_with_matching(df_sample, treatment, outcome)
-        else:
-            effect = self._estimate_with_regression(df_sample, treatment, outcome)
-
-        return effect["effect"]
+        rng = rng if rng is not None else np.random.default_rng()
+        sample_idx = rng.choice(len(df), size=len(df), replace=True)
+        df_sample = df.iloc[sample_idx].reset_index(drop=True)
+        return self._estimate(df_sample, treatment, outcome, method, covariates)["effect"]
 
     def _estimate_with_regression(
-        self, df: pd.DataFrame, treatment: str, outcome: str
+        self,
+        df: pd.DataFrame,
+        treatment: str,
+        outcome: str,
+        covariates: Optional[List[str]] = None,
     ) -> Dict[str, float]:
         """
-        Simple regression-based effect estimation.
+        Regression of the outcome on the treatment, adjusting for ``covariates``.
+
+        Without covariates this is the unadjusted slope.
         """
-        X = sm.add_constant(df[[treatment]])
-        y = df[outcome]
+        covariates = [c for c in (covariates or []) if c not in (treatment, outcome)]
+        X = sm.add_constant(df[[treatment] + covariates].astype(float), has_constant="add")
+        model = sm.OLS(df[outcome], X).fit()
 
-        model = sm.OLS(y, X).fit()
-
-        return {"effect": model.params[1], "p_value": model.pvalues[1], "method": "regression"}
+        return {
+            "effect": float(model.params[treatment]),
+            "p_value": float(model.pvalues[treatment]),
+            "method": "regression",
+        }
 
     def estimate_heterogeneous_effects(
         self, df: pd.DataFrame, treatment: str, outcome: str, effect_modifiers: List[str]
     ) -> Dict[str, Any]:
         """
         Estimate heterogeneous treatment effects.
+
+        Numeric modifiers get one ``modifier x treatment`` interaction. Categorical ones are
+        one-hot encoded (first level dropped) and each level gets its own interaction, keyed
+        ``"<modifier>_<level>"``.
 
         Args:
             df: DataFrame with data
@@ -1033,32 +1094,31 @@ class AdvancedRCACausal(AdvancedRCA):
         Returns:
             Dictionary with heterogeneous effects
         """
-        # Prepare data
-        X = df[effect_modifiers + [treatment]].copy()
-        X = pd.get_dummies(X, columns=effect_modifiers, drop_first=True)
-
-        # Add interaction terms
+        X = pd.DataFrame({treatment: df[treatment].astype(float)})
+        terms = []
         for col in effect_modifiers:
-            if col in X.columns:  # Check if column exists after one-hot encoding
-                X[f"{col}_x_treatment"] = X[col] * X[treatment]
+            if pd.api.types.is_numeric_dtype(df[col]) and not pd.api.types.is_bool_dtype(df[col]):
+                encoded = df[[col]].astype(float)
+            else:
+                encoded = pd.get_dummies(df[col], prefix=col, drop_first=True, dtype=float)
+            for name in encoded.columns:
+                X[name] = encoded[name]
+                X[f"{name}_x_treatment"] = encoded[name] * X[treatment]
+                terms.append(name)
 
-        X = sm.add_constant(X)
-        y = df[outcome]
+        X = sm.add_constant(X, has_constant="add")
+        model = sm.OLS(df[outcome], X).fit()
 
-        # Fit model
-        model = sm.OLS(y, X).fit()
-
-        # Extract heterogeneous effects
-        effects = {}
-        for col in effect_modifiers:
-            if f"{col}_x_treatment" in model.params:
-                effects[col] = {
-                    "effect": model.params[f"{col}_x_treatment"],
-                    "p_value": model.pvalues[f"{col}_x_treatment"],
-                }
+        effects = {
+            name: {
+                "effect": float(model.params[f"{name}_x_treatment"]),
+                "p_value": float(model.pvalues[f"{name}_x_treatment"]),
+            }
+            for name in terms
+        }
 
         return {
-            "overall_effect": model.params[treatment],
+            "overall_effect": float(model.params[treatment]),
             "heterogeneous_effects": effects,
             "model_summary": str(model.summary()),
         }
