@@ -1,5 +1,7 @@
 # src/dos_sentinel/core/__init__.py
 # Core components
+import logging
+
 from .analyzer import (
     DependencyGraphAnalyzer,
     ImpactAnalyzer,
@@ -7,23 +9,26 @@ from .analyzer import (
     RemediationManager,
     TemporalAnalyzer,
 )
+from .simulation import MicroserviceSimulator
 from .thresholding.adaptive_threshold import AdaptiveThreshold
 
-# Optional imports - only import if they exist
-try:
-    from .rca.advanced_rca import RootCauseAnalyzer
-except ImportError:
-    RootCauseAnalyzer = None
+logger = logging.getLogger(__name__)
+
+# Top-level modules supplied by the optional ``viz`` extra (see pyproject.toml).
+# Only a missing one of these may disable advanced RCA; any other import error is a
+# real bug and is re-raised instead of being hidden.
+_VIZ_MODULES = {"matplotlib", "seaborn", "statsmodels", "plotly", "tqdm"}
 
 try:
-    from .simulation import MicroserviceSimulator
-except ImportError:
-    MicroserviceSimulator = None
+    from .rca.advanced_rca import AdvancedRCA, AdvancedRCACausal, RCAResult
+except ModuleNotFoundError as exc:
+    if (exc.name or "").split(".")[0] not in _VIZ_MODULES:
+        raise
+    logger.debug("Advanced RCA unavailable, install the 'viz' extra: %s", exc)
+    AdvancedRCA = AdvancedRCACausal = RCAResult = None
 
-try:
-    from .benchmark import PerformanceBenchmark
-except ImportError:
-    PerformanceBenchmark = None
+# Name this module exported before it was renamed to AdvancedRCA.
+RootCauseAnalyzer = AdvancedRCA
 
 __all__ = [
     # Core exports
@@ -33,12 +38,9 @@ __all__ = [
     "PCAlgorithm",
     "RemediationManager",
     "ImpactAnalyzer",
+    "MicroserviceSimulator",
 ]
 
 # Add optional exports if available
-if RootCauseAnalyzer is not None:
-    __all__.append("RootCauseAnalyzer")
-if MicroserviceSimulator is not None:
-    __all__.append("MicroserviceSimulator")
-if PerformanceBenchmark is not None:
-    __all__.append("PerformanceBenchmark")
+if AdvancedRCA is not None:
+    __all__ += ["AdvancedRCA", "AdvancedRCACausal", "RCAResult", "RootCauseAnalyzer"]
