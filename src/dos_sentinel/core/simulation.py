@@ -1,6 +1,4 @@
 # src/dos_sentinel/core/simulation.py
-import random
-import time
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -60,6 +58,7 @@ class ServiceNode:
             FailureMode.PARTIAL_OUTAGE: 0.01,
             FailureMode.NETWORK_PARTITION: 0.005,
             FailureMode.THROTTLING: 0.03,
+            FailureMode.MEMORY_LEAK: 0.02,
         }
 
         # Adjust probabilities based on service type
@@ -89,6 +88,9 @@ class MicroserviceSimulator:
         self.traffic_patterns = defaultdict(dict)
         self.incident_history = []
         self.service_registry: Dict[str, ServiceNode] = {}
+        # Latest timestamp passed to generate_metrics(); injected failures and memory
+        # leaks are timed against it so they line up with the simulated clock.
+        self.current_time: Optional[datetime] = None
         self._init_services()
         self._init_traffic_patterns()
         self.failure_modes = {mode: False for mode in FailureMode}
@@ -96,12 +98,6 @@ class MicroserviceSimulator:
 
     def _init_services(self):
         """Initialize service dependencies with enhanced metadata."""
-        # Create a scale-free network with realistic service types
-        self.dependency_graph = nx.barabasi_albert_graph(
-            n=self.num_services, m=2, seed=42  # Each new node connects to 2 existing nodes
-        ).to_directed()
-
-        # Add core services first
         core_services = self._init_core_services()
         self.service_registry.update(core_services)
 
@@ -124,7 +120,16 @@ class MicroserviceSimulator:
             )
 
             self.service_registry[service_name] = service
-            self.dependency_graph.add_node(node, **service.__dict__)
+
+        # Edges point from a service to the services it depends on, matching
+        # ``ServiceNode.dependencies`` (which is what training and /analyze use).
+        self.dependency_graph = nx.DiGraph()
+        self.dependency_graph.add_nodes_from(self.service_registry)
+        self.dependency_graph.add_edges_from(
+            (name, dep)
+            for name, service in self.service_registry.items()
+            for dep in service.dependencies
+        )
 
     def _init_core_services(self) -> Dict[str, ServiceNode]:
         """Initialize core infrastructure services."""
@@ -164,18 +169,15 @@ class MicroserviceSimulator:
         """Generate realistic service dependencies."""
         dependencies = []
 
-        # Always depend on core services
-        if node > 10:  # First 10 nodes are core services
-            core_services = [
-                s
-                for s in self.service_registry.values()
-                if s.service_type in (ServiceType.DATABASE, ServiceType.CACHE)
-            ]
-            if core_services and self.rng.random() < 0.8:
-                deps = self.rng.choice(
-                    core_services, size=min(2, len(core_services)), replace=False
-                )
-                dependencies.extend([d.name for d in deps])
+        # Most services depend on the core data stores (every node here comes after them)
+        core_services = [
+            s
+            for s in self.service_registry.values()
+            if s.service_type in (ServiceType.DATABASE, ServiceType.CACHE)
+        ]
+        if core_services and self.rng.random() < 0.8:
+            deps = self.rng.choice(core_services, size=min(2, len(core_services)), replace=False)
+            dependencies.extend([d.name for d in deps])
 
         # Add some random dependencies
         if node > 1 and self.rng.random() < 0.4:
@@ -190,7 +192,8 @@ class MicroserviceSimulator:
                 )
                 dependencies.extend([d.name for d in deps])
 
-        return list(set(dependencies))  # Remove duplicates
+        # Remove duplicates, keeping order: a set's order depends on PYTHONHASHSEED
+        return list(dict.fromkeys(dependencies))
 
     def _init_traffic_patterns(self):
         """Initialize time-based traffic patterns with more realistic variations."""
@@ -204,12 +207,12 @@ class MicroserviceSimulator:
             elif 15 <= hour <= 18:  # Afternoon peak
                 factor = 1.4 + 0.6 * np.sin((hour - 15) * np.pi / 6)
             elif hour < 6 or hour > 22:  # Night
-                factor = 0.3 + 0.1 * np.random.randn()
+                factor = 0.3 + 0.1 * self.rng.randn()
             else:  # Evening
                 factor = 1.0
 
             # Add some random variation
-            factor *= 0.9 + 0.2 * np.random.random()
+            factor *= 0.9 + 0.2 * self.rng.random()
             self.traffic_patterns["hourly"][hour] = max(0.1, factor)  # Never go below 10%
 
         # Weekly patterns with day-of-week variations
@@ -242,6 +245,7 @@ class MicroserviceSimulator:
     def generate_metrics(self, timestamp: datetime) -> List[Dict]:
         """Generate enhanced metrics with realistic patterns and failures."""
         metrics = []
+        self.current_time = timestamp
 
         # Get time-based factors
         hour = timestamp.hour
@@ -323,6 +327,8 @@ class MicroserviceSimulator:
         # Check for existing active incidents
         if service_name in self.active_incidents:
             incident = self.active_incidents[service_name]
+            if timestamp < incident["started_at"]:
+                return {}  # injected for later; nothing happens until it starts
             if timestamp < incident["resolved_at"]:
                 return {
                     "type": incident["type"],
@@ -343,8 +349,9 @@ class MicroserviceSimulator:
         failure_prob = service.failure_rate
 
         # Increase probability if dependencies are failing
+        ongoing = self._ongoing(timestamp)
         for dep in service.dependencies:
-            if dep in self.active_incidents:
+            if dep in ongoing:
                 failure_prob *= 2  # Double failure probability if dependency is down
 
         if self.rng.random() < failure_prob:
@@ -402,6 +409,8 @@ class MicroserviceSimulator:
             return 0.5 * severity  # 0-50% error rate
         elif incident_type == FailureMode.CASCADING_FAILURE:
             return 0.8 * severity  # 0-80% error rate
+        elif incident_type == FailureMode.NETWORK_PARTITION:
+            return 0.9 * severity  # most calls across the partition fail
         else:
             return base_error_rate * (1 + severity)
 
@@ -436,6 +445,8 @@ class MicroserviceSimulator:
                 incident_penalty = base_latency * 5 * severity
             elif incident_type == FailureMode.THROTTLING:
                 incident_penalty = base_latency * 20 * severity
+            elif incident_type == FailureMode.NETWORK_PARTITION:
+                incident_penalty = base_latency * 30 * severity  # calls hang until timeout
 
         # Calculate final latency
         latency = (base_latency * load_factor) + jitter + incident_penalty
@@ -487,8 +498,8 @@ class MicroserviceSimulator:
             if incident_type == FailureMode.MEMORY_LEAK:
                 # Memory leak grows over time
                 time_since_incident = (
-                    datetime.now() - incident_impact["started_at"]
-                ).total_seconds() / 60  # minutes
+                    self._now() - incident_impact["started_at"]
+                ).total_seconds() / 60  # simulated minutes
                 incident_penalty = min(50, time_since_incident * severity * 2)
             elif incident_type == FailureMode.CASCADING_FAILURE:
                 incident_penalty = 20 * severity
@@ -502,20 +513,28 @@ class MicroserviceSimulator:
         failure_type: FailureMode,
         duration: timedelta = None,
         severity: float = 1.0,
+        start: Optional[datetime] = None,
     ) -> bool:
-        """Manually inject a failure for testing purposes."""
+        """
+        Manually inject a failure for testing purposes.
+
+        ``start`` is in simulated time and defaults to the last timestamp passed to
+        :meth:`generate_metrics` (or the wall clock if it hasn't been called yet).
+        """
         if service_name not in self.service_registry:
             return False
 
         if not duration:
             duration = timedelta(minutes=self.rng.lognormal(3, 1))
+        if start is None:
+            start = self._now()
 
         incident = {
             "type": failure_type,
             "severity": min(1.0, max(0.1, severity)),
-            "started_at": datetime.now(),
+            "started_at": start,
             "expected_duration": duration,
-            "resolved_at": datetime.now() + duration,
+            "resolved_at": start + duration,
             "manual": True,
         }
 
@@ -523,13 +542,26 @@ class MicroserviceSimulator:
         self.incident_history.append(incident)
         return True
 
+    def _now(self) -> datetime:
+        """Current simulated time, or the wall clock before any metrics are generated."""
+        return self.current_time if self.current_time is not None else datetime.now()
+
+    def _ongoing(self, now: datetime) -> Dict[str, Dict]:
+        """Incidents in progress at ``now`` (not injected for later, not yet resolved)."""
+        return {
+            name: inc
+            for name, inc in self.active_incidents.items()
+            if inc["started_at"] <= now < inc["resolved_at"]
+        }
+
     def get_service_health(self, service_name: str) -> Dict:
         """Get current health status of a service."""
         if service_name not in self.service_registry:
             return {"status": "not_found"}
 
         service = self.service_registry[service_name]
-        incident = self.active_incidents.get(service_name)
+        ongoing = self._ongoing(self._now())
+        incident = ongoing.get(service_name)
 
         status = {
             "name": service.name,
@@ -538,7 +570,7 @@ class MicroserviceSimulator:
             "incident": incident,
             "dependencies": service.dependencies,
             "dependencies_status": [
-                {"name": dep, "status": "degraded" if dep in self.active_incidents else "healthy"}
+                {"name": dep, "status": "degraded" if dep in ongoing else "healthy"}
                 for dep in service.dependencies
             ],
         }
@@ -547,11 +579,13 @@ class MicroserviceSimulator:
 
     def get_system_health(self) -> Dict:
         """Get overall system health status."""
+        now = self._now()
+        ongoing = self._ongoing(now)
         total_services = len(self.service_registry)
-        healthy_services = total_services - len(self.active_incidents)
+        healthy_services = total_services - len(ongoing)
 
         return {
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": now.isoformat(),
             "total_services": total_services,
             "healthy_services": healthy_services,
             "health_percentage": (healthy_services / total_services) * 100,
@@ -560,9 +594,9 @@ class MicroserviceSimulator:
                     "service": name,
                     "type": inc["type"].value,
                     "severity": inc["severity"],
-                    "duration": (datetime.now() - inc["started_at"]).total_seconds(),
+                    "duration": (now - inc["started_at"]).total_seconds(),
                     "is_manual": inc.get("manual", False),
                 }
-                for name, inc in self.active_incidents.items()
+                for name, inc in ongoing.items()
             ],
         }
