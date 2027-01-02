@@ -1,6 +1,7 @@
 # src/dos_sentinel/core/alerting/alert_manager.py
 import hashlib
 import logging
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -26,6 +27,9 @@ class AlertManager:
         self, suppression_window: int = 300, dedupe_window: int = 60  # seconds  # seconds
     ) -> None:
         self.alerts: dict[str, Alert] = {}
+        # Alerts are stored by id, which includes the creation time; this index finds the latest
+        # alert with a given fingerprint so a repeat inside the dedupe window can be dropped.
+        self._latest_by_fingerprint: dict[str, Alert] = {}
         self.suppression_window = suppression_window
         self.dedupe_window = timedelta(seconds=dedupe_window)
         self.suppression_rules: list[dict[str, Any]] = []
@@ -53,15 +57,16 @@ class AlertManager:
             return None
 
         # Check for recent duplicate
-        if fingerprint in self.alerts:
-            existing = self.alerts[fingerprint]
+        existing = self._latest_by_fingerprint.get(fingerprint)
+        if existing is not None:
             if datetime.now() - existing.timestamp < self.dedupe_window:
                 self.logger.debug(f"Duplicate alert {safe_name} received, ignoring")
                 return None
 
-        # Create new alert
+        # Create new alert. The id must be unique even when two alerts share a clock tick
+        # (Windows' clock is coarse), so it doesn't come from the fingerprint and the time.
         alert = Alert(
-            id=hashlib.md5(f"{fingerprint}{datetime.now().timestamp()}".encode()).hexdigest(),
+            id=uuid.uuid4().hex,
             name=name,
             severity=severity,
             message=message,
@@ -71,6 +76,7 @@ class AlertManager:
         )
 
         self.alerts[alert.id] = alert
+        self._latest_by_fingerprint[fingerprint] = alert
         self._notify(alert)
         return alert
 
