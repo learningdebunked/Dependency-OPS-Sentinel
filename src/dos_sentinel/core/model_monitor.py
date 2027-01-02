@@ -1,16 +1,18 @@
 # src/dos_sentinel/core/model_monitor.py
+import copy
 import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
-import joblib
 import numpy as np
 import pandas as pd
+from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 from sklearn.metrics import accuracy_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
+from sklearn.utils.multiclass import type_of_target
 
 
 @dataclass
@@ -227,10 +229,7 @@ class ModelMonitor:
             RuntimeError: If retraining fails with detailed error information
         """
         retry_count = 0
-        retrain_successful = False
-        model_backup = None
-        best_score = -1
-        best_model = None
+        best_score = -1.0
         training_start_time = time.time()
 
         self.logger.info("Starting model retraining process...")
@@ -243,46 +242,35 @@ class ModelMonitor:
             if len(X) != len(y):
                 raise ValueError(f"Feature and target length mismatch: {len(X)} vs {len(y)}")
 
-            # 2. Create train/validation split
-            X_train, X_val, y_train, y_val = train_test_split(
-                X, y, test_size=0.2, random_state=42, stratify=y
-            )
-
-            # 3. Create model backup for rollback
-            model_backup = joblib.dumps(self.model)
-
-            # 4. Retry mechanism
-            while retry_count < self.max_retries and not retrain_successful:
+            # 2. Retry mechanism. Each attempt fits a fresh copy of the model on its own split,
+            # so self.model is never touched unless a candidate passes validation.
+            while retry_count < self.max_retries:
                 try:
-                    # 5. Train model
-                    current_model = self.model
-                    current_model.fit(X_train, y_train)
+                    X_train, X_val, y_train, y_val = train_test_split(
+                        X,
+                        y,
+                        test_size=0.2,
+                        random_state=42 + retry_count,
+                        stratify=y if self._can_stratify(y) else None,
+                    )
+                    candidate = self._fresh_copy(self.model)
+                    candidate.fit(X_train, y_train)
 
-                    # 6. Validate model
-                    y_pred = current_model.predict(X_val)
-                    val_score = accuracy_score(y_val, y_pred)
+                    val_score = accuracy_score(y_val, candidate.predict(X_val))
+                    best_score = max(best_score, val_score)
 
-                    # 7. Check if this is the best model so far
-                    if val_score > best_score:
-                        best_score = val_score
-                        best_model = current_model
-
-                    # 8. Check for significant improvement
                     if val_score > self.min_validation_score:
-                        self.model = current_model
-                        retrain_successful = True
-                        self.logger.info(
-                            "Model retraining successful. Validation score: %.4f", val_score
-                        )
-                    else:
-                        retry_count += 1
-                        self.logger.warning(
-                            "Retry %d/%d: Validation score %.4f below threshold %.4f",
-                            retry_count,
-                            self.max_retries,
-                            val_score,
-                            self.min_validation_score,
-                        )
+                        self.model = candidate
+                        break
+
+                    retry_count += 1
+                    self.logger.warning(
+                        "Retry %d/%d: Validation score %.4f below threshold %.4f",
+                        retry_count,
+                        self.max_retries,
+                        val_score,
+                        self.min_validation_score,
+                    )
 
                 except Exception as e:
                     retry_count += 1
@@ -293,61 +281,60 @@ class ModelMonitor:
                         str(e),
                         exc_info=True,
                     )
-                    time.sleep(2**retry_count)  # Exponential backoff
-
-            # 9. Final validation and cleanup
-            if retrain_successful:
-                # Update reference data with new training data
-                self.reference_data = (
-                    pd.concat([self.reference_data, X.assign(**{self.target_column: y})])
-                    .drop_duplicates()
-                    .tail(10000)
-                )  # Keep most recent 10k samples
-
-                # Update retrain timestamp
-                self.last_retrain_time = datetime.now()
-
-                # Log training metrics
-                training_time = time.time() - training_start_time
-                self.logger.info(
-                    "Model retraining completed successfully in %.2f seconds. "
-                    "Validation score: %.4f",
-                    training_time,
+                    if retry_count < self.max_retries:
+                        time.sleep(2**retry_count)  # Exponential backoff
+            else:
+                self.logger.warning(
+                    "No retrained model reached validation score %.4f (best %.4f); "
+                    "keeping the current model",
+                    self.min_validation_score,
                     best_score,
                 )
+                return False
 
-                # Update metrics with training information
-                if self.metrics_history:
-                    self.metrics_history[-1].training_time = training_time
-                    self.metrics_history[-1].validation_score = best_score
+            # 3. Update reference data with new training data
+            self.reference_data = (
+                pd.concat([self.reference_data, X.assign(**{self.target_column: y})])
+                .drop_duplicates()
+                .tail(10000)
+            )  # Keep most recent 10k samples
 
-                return True
-            else:
-                # Restore from backup if all retries fail
-                if best_model is not None:
-                    self.model = best_model
-                    self.logger.warning(
-                        "Using best model from retry attempts with score: %.4f", best_score
-                    )
-                    return True
-                elif model_backup is not None:
-                    self.model = joblib.loads(model_backup)
-                    self.logger.warning("Restored model from backup after failed retraining")
-                    return False
-                else:
-                    raise RuntimeError("Model retraining failed and no backup available")
+            # Update retrain timestamp
+            self.last_retrain_time = datetime.now()
+
+            training_time = time.time() - training_start_time
+            self.logger.info(
+                "Model retraining completed successfully in %.2f seconds. Validation score: %.4f",
+                training_time,
+                val_score,
+            )
+
+            # Update metrics with training information
+            if self.metrics_history:
+                self.metrics_history[-1].training_time = training_time
+                self.metrics_history[-1].validation_score = val_score
+
+            return True
 
         except Exception as e:
             self.logger.error("Critical error during model retraining: %s", str(e), exc_info=True)
-            if model_backup is not None:
-                try:
-                    self.model = joblib.loads(model_backup)
-                    self.logger.info("Restored model from backup after critical error")
-                except Exception as backup_error:
-                    self.logger.critical(
-                        "Failed to restore model from backup: %s", str(backup_error), exc_info=True
-                    )
             raise RuntimeError(f"Model retraining failed: {str(e)}") from e
+
+    @staticmethod
+    def _fresh_copy(model):
+        """Return an unfitted copy of a scikit-learn estimator, or a deep copy of anything else."""
+        try:
+            return clone(model)
+        except TypeError:
+            return copy.deepcopy(model)
+
+    @staticmethod
+    def _can_stratify(y) -> bool:
+        """A stratified split needs a discrete target with at least two samples of every class."""
+        if type_of_target(y) not in ("binary", "multiclass"):
+            return False
+        _, counts = np.unique(np.asarray(y), return_counts=True)
+        return bool(counts.min() >= 2)
 
     def get_performance_trends(self, window: int = 100) -> Dict[str, List[float]]:
         """
